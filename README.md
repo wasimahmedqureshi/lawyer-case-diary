@@ -10,7 +10,7 @@ Plain HTML/CSS/JS (no build step) + Firebase Authentication and Cloud Firestore.
 - **Documents stored inside Firestore** (PDF/image/Word, max 5 MB each) – no Firebase Storage / Blaze plan needed
 - Dashboard, upcoming-hearings panel, "date passed" warnings, search and filters
 - Hearings report: browser Print → Save as PDF (date-wise, Hindi/Urdu safe)
-- **60-day free trial**, then a plans → cart → checkout screen (UPI payment, activated by you)
+- **6-month (180-day) free trial**, then a plans → cart → checkout screen (UPI payment, activated by you)
 - Installable app (PWA manifest + service worker) – ready to convert to APK
 
 ## Files
@@ -38,6 +38,16 @@ Customers submit a payment request (Firestore → collection `orders`). After th
 3. Optional: in the `orders` document set `status` to `approved`.
 The customer's app unlocks by itself. Customers cannot edit these fields, and the rules stop saving
 new data once the trial/subscription has ended.
+
+## Admin panel – decide how many days of access each user gets
+Works without any payment. Set it up once:
+1. Sign up / log in to the app with the account you want to be admin.
+2. Firebase Console → Authentication → Users → copy that user's **User UID**.
+3. Firestore Database → **Start collection** → ID `admins` → Document ID = the UID → add field `role` (string) = `admin` → Save.
+4. Publish the latest `firestore.rules` (Firestore → Rules → Publish).
+5. Reload the app: a **🛠 Admin** button appears in the top bar. There you can, for every user:
+   **Set from today** (N days), **+ Extend**, **Cut access**, or **Default** (back to the normal free trial).
+Only people who have a document in `admins` can use it; users can never change their own access.
 
 ## Convert to APK
 1. Host the app on HTTPS (GitHub Pages / Firebase Hosting / Vercel) and add the domain to Firebase Authorized domains.
