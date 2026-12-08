@@ -565,8 +565,8 @@ function render() {
     const isToday = !disposed && c.nextHearing === today;
     const late = !disposed && c.nextHearing && c.nextHearing < today;
     const docs = (c.documents || []).map((d) => d.url
-      ? `<a class="doc-chip" href="${esc(d.url)}" target="_blank" rel="noopener">📎 ${esc(d.name)}</a>`
-      : `<button class="doc-chip" type="button" data-open="${esc(c.id)}" data-file="${esc(d.id)}">📎 ${esc(d.name)}</button>`).join("");
+      ? `<a class="doc-chip ${d.kind === "order" ? "order" : ""}" href="${esc(d.url)}" target="_blank" rel="noopener">${d.kind === "order" ? "📜 Order: " : "📎 "}${esc(d.name)}</a>`
+      : `<button class="doc-chip ${d.kind === "order" ? "order" : ""}" type="button" data-open="${esc(c.id)}" data-file="${esc(d.id)}">${d.kind === "order" ? "📜 Order: " : "📎 "}${esc(d.name)}</button>`).join("");
     let badge;
     if (disposed) badge = `<span class="badge ok">Disposed ${esc(fmtDate(c.disposalDate))}</span>`;
     else if (isToday) badge = `<span class="badge warn">Hearing TODAY</span>`;
@@ -1037,6 +1037,10 @@ function openDisposeModal(c) {
   $("disposeDate").value = todayISO();
   $("disposeNature").value = "";
   $("disposeNote").value = "";
+  $("disposeFile").value = "";
+  $("disposeProgress").classList.add("hidden");
+  $("disposeBar").style.width = "0";
+  $("disposeUploadLabel").textContent = "";
   $("disposeError").textContent = "";
   $("disposeModal").classList.remove("hidden");
 }
@@ -1048,24 +1052,56 @@ $("saveDispose").onclick = async () => {
   const date = $("disposeDate").value;
   if (!date) { $("disposeError").textContent = "Please choose the disposal date."; return; }
   const c = disposeCase;
+  const files = [...$("disposeFile").files];            // optional: copy of the order
+  const tooBig = files.find((f) => f.size > MAX_FILE);
+  if (tooBig) { $("disposeError").textContent = `"${tooBig.name}" is larger than 5 MB. Please compress or split it.`; return; }
+  $("disposeError").textContent = "";
   $("saveDispose").disabled = true;
+  $("saveDispose").textContent = "Saving…";
+  let warning = "";
   try {
     const history = [...(c.hearingHistory || [])];
     if (c.nextHearing && !history.some((h) => h.date === c.nextHearing)) {
       history.push({ date: c.nextHearing, note: "Disposed", on: todayISO() });
     }
+    // 1) save the disposal first, so it is never lost even if the upload fails
     await withTimeout(updateDoc(doc(db, "cases", c.id), {
       status: "Disposed", disposalDate: date,
       disposalNature: $("disposeNature").value.trim(),
       disposalNote: $("disposeNote").value.trim(),
       hearingHistory: history, updatedAt: serverTimestamp()
     }), 20000, "Saving timed out. Check your internet connection.");
+
+    // 2) then attach the order file(s), if any were chosen
+    if (files.length) {
+      $("disposeProgress").classList.remove("hidden");
+      const uploaded = [];
+      try {
+        for (let i = 0; i < files.length; i++) {
+          $("disposeUploadLabel").textContent = `Uploading order ${i + 1} of ${files.length}: ${files[i].name}`;
+          const item = await saveFile(c.id, files[i], (p) => {
+            $("disposeBar").style.width = `${((i + p) / files.length) * 100}%`;
+          });
+          item.kind = "order";
+          uploaded.push(item);
+        }
+      } catch (upErr) {
+        console.error(upErr);
+        warning = " The order file could not be uploaded (" + (upErr.message || upErr) + "). Use Edit to attach it again.";
+      }
+      if (uploaded.length) {
+        await updateDoc(doc(db, "cases", c.id), {
+          documents: [...(c.documents || []), ...uploaded], updatedAt: serverTimestamp()
+        });
+      }
+    }
     closeDisposeModal();
-    toast(`✔ Case ${c.caseNumber} marked as disposed (${fmtDate(date)})`);
+    toast(`✔ Case ${c.caseNumber} marked as disposed (${fmtDate(date)})${warning}`, warning ? 8000 : 3400);
   } catch (err) {
     $("disposeError").textContent = "Could not save: " + (err.message || err);
   } finally {
     $("saveDispose").disabled = false;
+    $("saveDispose").textContent = "✔ Mark as disposed";
   }
 };
 
