@@ -2,7 +2,7 @@
 //  SUBSCRIPTION & PAYMENT SETTINGS  –  edit this file only
 // ============================================================
 
-export const TRIAL_DAYS = 60;   // free trial length (also set in firestore.rules → hasAccess())
+export const TRIAL_DAYS = 180;  // free trial length = 6 months (also set in firestore.rules → hasAccess())
 
 // Features shown on every plan card
 export const FEATURES = [
