@@ -481,6 +481,24 @@ a.btn { text-decoration: none; display: inline-block; }
 [data-theme="dark"] .btn.ok:hover { background: #113626; }
 [data-theme="dark"] .disp-line { background: #0f2b21; border-color: #1d5a3d; color: #7be6ae; }
 
+/* ---------- v5: admin panel ---------- */
+.admin-screen { min-height: 100vh; background: radial-gradient(circle at 50% -10%, #dfe9fa 0%, var(--bg) 55%); padding: 18px 16px 60px; }
+.adm-wrap { max-width: 980px; }
+.adm-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 16px; }
+.adm-list { display: grid; gap: 12px; }
+.adm-row { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(280px, 1.3fr); gap: 16px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; box-shadow: var(--shadow); align-items: start; }
+.adm-name { font-weight: 800; color: var(--ink); font-size: 1.02rem; word-break: break-word; }
+.adm-status { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+.adm-actions { display: grid; gap: 8px; }
+.adm-line { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.adm-days { width: 92px; margin: 0; padding: 7px 10px; }
+.adm-note { margin: 0; padding: 7px 10px; font-size: .84rem; }
+@media (max-width: 760px) {
+  .adm-row { grid-template-columns: 1fr; }
+  .adm-stats { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+}
+[data-theme="dark"] .admin-screen { background: radial-gradient(circle at 50% -10%, #12294a 0%, var(--bg) 55%); }
+
 /* mobile polish */
 .pill { white-space: nowrap; }
 @media (max-width: 640px) {
