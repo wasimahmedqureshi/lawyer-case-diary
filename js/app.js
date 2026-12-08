@@ -20,6 +20,48 @@ const DAY = 86400000;
 const MAX_FILE = 5 * 1024 * 1024;     // 5 MB per document
 const CHUNK = 700000;                 // base64 characters per Firestore chunk (< 1 MiB doc limit)
 
+/* ---------- case categories, case types and disposal results ---------- */
+const CATEGORY_LABEL = { Criminal: "Criminal", Revenue: "Revenue", Other: "Other" };
+const CASE_TYPES = {
+  Criminal: [
+    "क्रिमिनल अपील", "क्रिमिनल रिवीजन", "सिविल अपील", "सिविल मिसलेनियस अपील",
+    "Bail Application (जमानत प्रार्थना पत्र)", "एंटीसिपेटरी बेल (अग्रिम जमानत)",
+    "क्रिमिनल मिसलेनियस प्रार्थना पत्र", "Criminal Misc. Bail Application",
+    "Bail Cancellation Application (जमानत निरस्तीकरण)", "Sessions Trial (सत्र परीक्षण)",
+    "Criminal Trial (आपराधिक वाद)", "Complaint Case (परिवाद)",
+    "Cheque Bounce – Sec. 138 NI Act", "Maintenance – Sec. 125 CrPC / 144 BNSS (भरण-पोषण)",
+    "Domestic Violence Act Case (घरेलू हिंसा)", "FIR Quashing – Sec. 482 CrPC / 528 BNSS",
+    "Discharge Application (उन्मुक्ति प्रार्थना पत्र)", "Suspension of Sentence (दंडादेश निलंबन)",
+    "Parole / Furlough (पैरोल)", "Release of Property – Supurdagi (सुपुर्दगी)",
+    "Protest Petition / Final Report (प्रोटेस्ट पिटीशन)", "Juvenile Justice Case (किशोर न्याय)",
+    "Criminal Transfer Application (स्थानांतरण)", "Criminal Writ Petition (आपराधिक रिट)",
+    "Execution of Sentence / Fine (दण्ड निष्पादन)", "Other Criminal Case (अन्य आपराधिक)"
+  ],
+  Revenue: [
+    "Appeal", "Revision", "Revenue Suit", "Review", "Reference", "Execution",
+    "Partition", "Demarcation", "Mutation Dispute", "Miscellaneous"
+  ],
+  Other: [
+    "Civil Suit (दीवानी वाद)", "Consumer Case (उपभोक्ता)", "Family / Matrimonial Case (पारिवारिक)",
+    "Writ Petition (रिट)", "Arbitration (मध्यस्थता)", "Labour / Industrial Dispute (श्रम)",
+    "Tenancy / Rent Case (किरायेदारी)", "Other (अन्य)"
+  ]
+};
+const SECTION_HINT = {
+  Criminal: "e.g. BNSS 483 / CrPC 439 / IPC 302 / NI Act 138",
+  Revenue: "e.g. Sec. 75 / 250",
+  Other: "e.g. Order 7 Rule 11 CPC / Art. 226"
+};
+const DISPOSAL_NATURES = [
+  "Allowed (स्वीकार)", "Dismissed (खारिज)", "Partly allowed (आंशिक स्वीकार)",
+  "Withdrawn (वापस लिया)", "Compromise / Settled (समझौता)", "Decreed (डिक्री)",
+  "Dismissed in default (अनुपस्थिति में खारिज)", "Remanded (प्रतिप्रेषित)",
+  "Bail granted (जमानत स्वीकार)", "Bail rejected (जमानत अस्वीकार)",
+  "Acquitted (दोषमुक्त)", "Convicted (दोषसिद्ध)", "Quashed (निरस्त)",
+  "Transferred (स्थानांतरित)", "Abated (उपशमित)", "Disposed – other (अन्य)"
+];
+const catOf = (c) => (c && c.category) || "Revenue";     // older cases (before categories existed) count as Revenue
+
 function toast(msg, ms = 3400) {
   const t = $("toast");
   t.textContent = msg;
@@ -485,6 +527,7 @@ function upItem(c, today, cls = "") {
 function render() {
   const term = $("searchInput").value.trim().toLowerCase();
   const status = $("statusFilter").value;
+  const catFilter = $("categoryFilter").value;
   const today = todayISO();
   const weekEnd = addDaysISO(today, 7);
   const pending = cases.filter((c) => c.status !== "Disposed");
@@ -508,9 +551,11 @@ function render() {
   // main list
   const filtered = cases.filter((c) => {
     if (status !== "all" && (c.status || "Pending") !== status) return false;
+    if (catFilter !== "all" && catOf(c) !== catFilter) return false;
     if (!term) return true;
     const hay = [c.caseNumber, c.appellant, c.respondent, c.clientName, c.section, c.caseType, c.courtName,
-      c.division, c.district, c.tehsil, c.village, c.khasra, c.notes, c.clientPhone].join(" ").toLowerCase();
+      c.division, c.district, c.tehsil, c.village, c.khasra, c.notes, c.clientPhone,
+      catOf(c), c.disposalNature, c.disposalNote].join(" ").toLowerCase();
     return hay.includes(term);
   });
 
@@ -530,7 +575,7 @@ function render() {
     else badge = `<span class="badge">No hearing date</span>`;
     return `
     <article class="case-card ${disposed ? "disposed" : ""} ${isToday ? "today" : ""} ${late ? "late" : ""}">
-      <div class="case-head"><span class="case-no">${esc(c.caseNumber)}</span>${badge}</div>
+      <div class="case-head"><span class="case-no">${esc(c.caseNumber)} <span class="cat-badge cat-${esc(catOf(c))}">${esc(CATEGORY_LABEL[catOf(c)] || catOf(c))}</span></span>${badge}</div>
       <div class="parties"><b>${esc(c.appellant)}</b><span class="vs">vs</span><b>${esc(c.respondent)}</b></div>
       <div class="meta">
         <span><b>Type:</b> ${esc(c.caseType)}</span>
@@ -540,12 +585,16 @@ function render() {
         <span><b>Location:</b> ${esc([c.village, c.tehsil, c.district, c.division].filter(Boolean).join(", ") || "—")}</span>
         ${c.khasra ? `<span><b>Khasra:</b> ${esc(c.khasra)}</span>` : ""}
       </div>
+      ${disposed && (c.disposalNature || c.disposalNote) ? `<p class="disp-line">✔ <b>Disposal:</b> ${esc(c.disposalNature || "Disposed")}${c.disposalNote ? ` — ${esc(c.disposalNote)}` : ""}</p>` : ""}
       ${c.notes ? `<p class="muted" style="margin:8px 0 0">${esc(c.notes)}</p>` : ""}
       ${(c.hearingHistory || []).length ? `<p class="muted small" style="margin:6px 0 0"><b>Previous dates:</b> ${
         c.hearingHistory.slice(-5).map((h) => esc(fmtDate(h.date)) + (h.note ? ` (${esc(h.note)})` : "")).join(" · ")}</p>` : ""}
       ${miniRow(c)}
       <div class="case-actions">
         ${disposed ? "" : `<button class="btn sm gold" data-next="${esc(c.id)}" type="button">📅 Next date</button>`}
+        ${disposed
+          ? `<button class="btn sm" data-reopen="${esc(c.id)}" type="button">↩ Reopen</button>`
+          : `<button class="btn sm ok" data-dispose="${esc(c.id)}" type="button">✔ Dispose</button>`}
         <button class="btn sm" data-edit="${esc(c.id)}" type="button">✏️ Edit</button>
         <button class="btn sm danger" data-del="${esc(c.id)}" type="button">🗑 Delete</button>
         ${docs}
@@ -558,6 +607,7 @@ function render() {
 
 $("searchInput").addEventListener("input", render);
 $("statusFilter").addEventListener("change", render);
+$("categoryFilter").addEventListener("change", render);
 
 function onListClick(e) {
   const edit = e.target.closest("[data-edit]");
@@ -566,6 +616,10 @@ function onListClick(e) {
   const nxt = e.target.closest("[data-next]");
   const sh = e.target.closest("[data-share]");
   if (sh) { const c = cases.find((x) => x.id === sh.dataset.share); if (c) openWhatsApp(phoneDigits(c.clientPhone), caseShareText(c)); return; }
+  const dsp = e.target.closest("[data-dispose]");
+  const reo = e.target.closest("[data-reopen]");
+  if (dsp) { openDisposeModal(cases.find((c) => c.id === dsp.dataset.dispose)); return; }
+  if (reo) { reopenCase(cases.find((c) => c.id === reo.dataset.reopen)); return; }
   if (open) { openPreview(open.dataset.open, open.dataset.file); return; }
   if (nxt) { openDateModal(cases.find((c) => c.id === nxt.dataset.next)); return; }
   if (edit) openCaseModal(cases.find((c) => c.id === edit.dataset.edit));
@@ -742,14 +796,34 @@ $("previewDownload").onclick = async () => {
    case modal
    ===================================================================== */
 const form = $("caseForm");
-const FIELDS = ["clientName", "appellant", "respondent", "caseType", "section", "courtName", "division",
-  "district", "tehsil", "village", "khasra", "nextHearing", "status", "disposalDate", "notes",
+const FIELDS = ["category", "clientName", "appellant", "respondent", "caseType", "section", "courtName", "division",
+  "district", "tehsil", "village", "khasra", "nextHearing", "status", "disposalDate", "disposalNature", "notes",
   "clientPhone", "totalFee", "feeReceived"];
 
 function toggleDisposal() {
-  $("disposalWrap").classList.toggle("hidden", form.status.value !== "Disposed");
+  const on = form.status.value === "Disposed";
+  $("disposalWrap").classList.toggle("hidden", !on);
+  $("natureWrap").classList.toggle("hidden", !on);
+  if (on && !form.disposalDate.value) form.disposalDate.value = todayISO();
 }
 form.status.addEventListener("change", toggleDisposal);
+
+// case-type suggestions follow the selected category
+function fillOptions(listId, items) {
+  $(listId).innerHTML = items.map((t) => `<option value="${esc(t)}"></option>`).join("");
+}
+function applyCategory(clearType) {
+  const cat = form.category.value || "Revenue";
+  fillOptions("caseTypes", CASE_TYPES[cat] || []);
+  form.section.placeholder = SECTION_HINT[cat] || "";
+  if (clearType) {
+    const v = form.caseType.value.trim();
+    const isListed = Object.values(CASE_TYPES).some((arr) => arr.includes(v));
+    if (isListed && !(CASE_TYPES[cat] || []).includes(v)) form.caseType.value = "";
+  }
+}
+form.category.addEventListener("change", () => applyCategory(true));
+fillOptions("disposalNatures", DISPOSAL_NATURES);
 
 function openCaseModal(c = null) {
   editing = c;
@@ -762,8 +836,14 @@ function openCaseModal(c = null) {
   $("caseModalTitle").textContent = c ? "Edit case" : "New case";
   $("caseNoPreview").textContent = c ? c.caseNumber : "Will be generated automatically on save";
   keptDocs = c ? [...(c.documents || [])] : [];
-  if (c) FIELDS.forEach((f) => { if (form[f]) form[f].value = c[f] ?? ""; });
-  else form.status.value = "Pending";
+  if (c) {
+    FIELDS.forEach((f) => { if (form[f]) form[f].value = c[f] ?? ""; });
+    form.category.value = catOf(c);
+  } else {
+    form.status.value = "Pending";
+    form.category.value = $("categoryFilter").value !== "all" ? $("categoryFilter").value : "Criminal";
+  }
+  applyCategory(false);
   toggleDisposal();
   renderExistingDocs();
   $("caseModal").classList.remove("hidden");
@@ -819,7 +899,8 @@ form.addEventListener("submit", async (e) => {
   FIELDS.forEach((f) => { data[f] = (form[f].value || "").trim(); });
   data.totalFee = Math.max(0, Number(data.totalFee) || 0);
   data.feeReceived = Math.max(0, Number(data.feeReceived) || 0);
-  if (data.status !== "Disposed") data.disposalDate = "";
+  if (data.status !== "Disposed") { data.disposalDate = ""; data.disposalNature = ""; data.disposalNote = ""; }
+  else if (editing) data.disposalNote = editing.disposalNote || "";
   if (data.status === "Disposed" && !data.disposalDate) {
     $("caseError").textContent = "Please enter the disposal date."; return;
   }
@@ -947,6 +1028,60 @@ $("saveDate").onclick = async () => {
   }
 };
 
+/* ---------- dispose a case (file disposal) / reopen ---------- */
+let disposeCase = null;
+function openDisposeModal(c) {
+  if (!c) return;
+  disposeCase = c;
+  $("disposeCaseInfo").textContent = `${c.caseNumber} · ${c.appellant} vs ${c.respondent}`;
+  $("disposeDate").value = todayISO();
+  $("disposeNature").value = "";
+  $("disposeNote").value = "";
+  $("disposeError").textContent = "";
+  $("disposeModal").classList.remove("hidden");
+}
+const closeDisposeModal = () => { $("disposeModal").classList.add("hidden"); disposeCase = null; };
+$("closeDisposeModal").onclick = closeDisposeModal;
+$("cancelDispose").onclick = closeDisposeModal;
+$("saveDispose").onclick = async () => {
+  if (!disposeCase) return;
+  const date = $("disposeDate").value;
+  if (!date) { $("disposeError").textContent = "Please choose the disposal date."; return; }
+  const c = disposeCase;
+  $("saveDispose").disabled = true;
+  try {
+    const history = [...(c.hearingHistory || [])];
+    if (c.nextHearing && !history.some((h) => h.date === c.nextHearing)) {
+      history.push({ date: c.nextHearing, note: "Disposed", on: todayISO() });
+    }
+    await withTimeout(updateDoc(doc(db, "cases", c.id), {
+      status: "Disposed", disposalDate: date,
+      disposalNature: $("disposeNature").value.trim(),
+      disposalNote: $("disposeNote").value.trim(),
+      hearingHistory: history, updatedAt: serverTimestamp()
+    }), 20000, "Saving timed out. Check your internet connection.");
+    closeDisposeModal();
+    toast(`✔ Case ${c.caseNumber} marked as disposed (${fmtDate(date)})`);
+  } catch (err) {
+    $("disposeError").textContent = "Could not save: " + (err.message || err);
+  } finally {
+    $("saveDispose").disabled = false;
+  }
+};
+
+async function reopenCase(c) {
+  if (!c) return;
+  if (!confirm(`Reopen case ${c.caseNumber} (${c.appellant} vs ${c.respondent})?\nIt will move back to Pending and the disposal details will be cleared.`)) return;
+  try {
+    await withTimeout(updateDoc(doc(db, "cases", c.id), {
+      status: "Pending", disposalDate: "", disposalNature: "", disposalNote: "", updatedAt: serverTimestamp()
+    }), 20000, "Saving timed out. Check your internet connection.");
+    toast("✔ Case reopened. Set the next hearing date.");
+  } catch (err) {
+    toast("Could not reopen: " + (err.message || err), 5000);
+  }
+}
+
 async function deleteCase(c) {
   if (!c) return;
   if (!confirm(`Delete case ${c.caseNumber} (${c.appellant} vs ${c.respondent})?\nIts documents will also be deleted. This cannot be undone.`)) return;
@@ -976,7 +1111,9 @@ $("makePdf").onclick = () => {
   const from = $("repFrom").value, to = $("repTo").value;
   if (!from || !to || from > to) { $("reportError").textContent = "Choose a valid date range."; return; }
 
+  const repCat = $("repCategory").value;
   const list = cases
+    .filter((c) => repCat === "all" || catOf(c) === repCat)
     .filter((c) => c.status !== "Disposed" && c.nextHearing && c.nextHearing >= from && c.nextHearing <= to)
     .sort((a, b) => a.nextHearing.localeCompare(b.nextHearing) || a.caseNumber.localeCompare(b.caseNumber));
   if (!list.length) { $("reportError").textContent = "No pending hearings in this date range."; return; }
@@ -991,7 +1128,7 @@ $("makePdf").onclick = () => {
       <div style="text-align:center;border-bottom:2px solid #0f2742;padding-bottom:8px;margin-bottom:12px">
         <div style="font-size:20px;font-weight:700;color:#0f2742">Upcoming Hearings Report</div>
         <div style="font-size:12px;margin-top:4px">Advocate: <b>${esc(advocate.name)}</b>${advocate.enrolment ? ` &nbsp;|&nbsp; Enrolment: ${esc(advocate.enrolment)}` : ""}</div>
-        <div style="font-size:12px">Period: ${esc(fmtDate(from))} to ${esc(fmtDate(to))} &nbsp;|&nbsp; Total hearings: ${list.length}</div>
+        <div style="font-size:12px">Period: ${esc(fmtDate(from))} to ${esc(fmtDate(to))} &nbsp;|&nbsp; Total hearings: ${list.length}${repCat !== "all" ? ` &nbsp;|&nbsp; Category: ${esc(repCat)}` : ""}</div>
       </div>
       ${Object.keys(groups).map((date) => `
         <div style="page-break-inside:avoid;margin-bottom:14px">
@@ -1013,7 +1150,7 @@ $("makePdf").onclick = () => {
                 <tr style="page-break-inside:avoid">
                   <td style="${td}"><b>${esc(c.caseNumber)}</b></td>
                   <td style="${td}">${esc(c.appellant)}<br/><i>vs</i><br/>${esc(c.respondent)}${c.clientName ? `<br/><small>Client: ${esc(c.clientName)}</small>` : ""}</td>
-                  <td style="${td}">${esc(c.caseType)}<br/>${esc(c.section)}</td>
+                  <td style="${td}">${esc(c.caseType)}<br/>${esc(c.section)}<br/><small>(${esc(catOf(c))})</small></td>
                   <td style="${td}">${esc(c.courtName)}<br/><small>${esc([c.tehsil, c.district].filter(Boolean).join(", "))}</small></td>
                   <td style="${td}">${esc(c.village || "")}${c.khasra ? `<br/>Khasra: ${esc(c.khasra)}` : ""}${c.notes ? `<br/><small>${esc(c.notes)}</small>` : ""}</td>
                 </tr>`).join("")}
@@ -1083,7 +1220,7 @@ function caseShareText(c) {
     `${c.appellant} vs ${c.respondent}`,
     `Court: ${c.courtName}`,
     `Type / Section: ${c.caseType} · ${c.section}`,
-    c.status === "Disposed" ? `Status: Disposed on ${fmtDate(c.disposalDate)}` : (c.nextHearing ? `Next hearing: ${fmtDate(c.nextHearing)}` : "Next hearing: will be informed"),
+    c.status === "Disposed" ? `Status: Disposed on ${fmtDate(c.disposalDate)}${c.disposalNature ? ` (${c.disposalNature})` : ""}` : (c.nextHearing ? `Next hearing: ${fmtDate(c.nextHearing)}` : "Next hearing: will be informed"),
     `— ${advocate.name}`
   ].join("\n");
 }
@@ -1219,6 +1356,7 @@ function renderCalendar() {
             <div class="s">${esc(c.caseNumber)} · ${esc(c.courtName)}</div>
             <div class="mini-row">
               <button class="mini-btn" type="button" data-next="${esc(c.id)}">📅 Next date</button>
+              <button class="mini-btn" type="button" data-dispose="${esc(c.id)}">✔ Dispose</button>
               <button class="mini-btn" type="button" data-edit="${esc(c.id)}">✏️ Edit</button>
               <button class="mini-btn wa" type="button" data-share="${esc(c.id)}">💬 Share</button>
             </div>
@@ -1341,12 +1479,12 @@ function csvCell(v) {
 }
 $("exportBtn").onclick = () => {
   if (!cases.length) { toast("No cases to export yet."); return; }
-  const head = ["Case No.", "Client", "Client mobile", "Appellant", "Respondent", "Case type", "Section", "Court", "Division",
-    "District", "Tehsil", "Village", "Khasra", "Status", "Next hearing", "Disposal date", "Total fee", "Fee received", "Fee balance", "Notes"];
+  const head = ["Case No.", "Category", "Client", "Client mobile", "Appellant", "Respondent", "Case type", "Section", "Court", "Division",
+    "District", "Tehsil", "Village", "Khasra", "Status", "Next hearing", "Disposal date", "Disposal result", "Total fee", "Fee received", "Fee balance", "Notes"];
   const rows = [...cases].sort((a, b) => String(a.caseNumber).localeCompare(String(b.caseNumber))).map((c) => [
-    c.caseNumber, c.clientName, c.clientPhone, c.appellant, c.respondent, c.caseType, c.section, c.courtName, c.division,
+    c.caseNumber, catOf(c), c.clientName, c.clientPhone, c.appellant, c.respondent, c.caseType, c.section, c.courtName, c.division,
     c.district, c.tehsil, c.village, c.khasra, c.status || "Pending", fmtDate(c.nextHearing === "" ? "" : c.nextHearing).replace("—", ""),
-    fmtDate(c.disposalDate).replace("—", ""), c.totalFee || 0, c.feeReceived || 0, feeBalance(c), c.notes]);
+    fmtDate(c.disposalDate).replace("—", ""), c.disposalNature || "", c.totalFee || 0, c.feeReceived || 0, feeBalance(c), c.notes]);
   const csv = "﻿" + [head, ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n");
   triggerDownload(new Blob([csv], { type: "text/csv;charset=utf-8" }), `Case-Diary_${todayISO()}.csv`);
   toast(`✔ Exported ${cases.length} cases (opens in Excel)`);
@@ -1376,6 +1514,7 @@ document.addEventListener("keydown", (e) => {
   if (!$("caseModal").classList.contains("hidden")) closeCaseModal();
   if (!$("reportModal").classList.contains("hidden")) closeReport();
   if (!$("dateModal").classList.contains("hidden")) closeDateModal();
+  if (!$("disposeModal").classList.contains("hidden")) closeDisposeModal();
   if (!$("previewModal").classList.contains("hidden")) $("closePreview").click();
 });
 
