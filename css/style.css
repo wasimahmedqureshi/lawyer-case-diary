@@ -466,6 +466,8 @@ a.btn { text-decoration: none; display: inline-block; }
 .btn.ok:hover { background: #e3f8ec; }
 .disp-line { margin: 8px 0 0; font-size: .86rem; color: var(--ok); background: #eefaf3; border: 1px solid #c9ecd9; border-radius: 10px; padding: 6px 10px; }
 .disp-line b { font-weight: 700; }
+.doc-chip.order { background: #eefaf3; border-color: #c9ecd9; color: var(--ok); font-weight: 600; }
+[data-theme="dark"] .doc-chip.order { background: #0f2b21; border-color: #1d5a3d; color: #7be6ae; }
 .toolbar select { max-width: 170px; }
 @media (max-width: 640px) {
   .toolbar { flex-wrap: wrap; }
