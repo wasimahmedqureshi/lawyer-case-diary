@@ -4,6 +4,10 @@
 
 export const TRIAL_DAYS = 180;  // free trial length = 6 months (also set in firestore.rules → hasAccess())
 
+// Payment switch: false = payment / UPI / checkout is OFF (plans show "Coming soon").
+// Set to true (and fill in PAYMENT below) when you are ready to accept payments.
+export const PAYMENTS_ENABLED = false;
+
 // Features shown on every plan card
 export const FEATURES = [
   "Unlimited cases & clients",
