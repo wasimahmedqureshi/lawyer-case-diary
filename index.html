@@ -396,6 +396,11 @@
       <label>Remarks <span class="opt">(optional)</span>
         <textarea id="disposeNote" rows="2" placeholder="e.g. Order dated … passed, copy received"></textarea>
       </label>
+      <label>Attach order copy <span class="opt">(optional · PDF / image / Word · max 5 MB each)</span>
+        <input id="disposeFile" type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" />
+      </label>
+      <div id="disposeProgress" class="progress hidden"><div id="disposeBar"></div></div>
+      <p id="disposeUploadLabel" class="muted small"></p>
       <p id="disposeError" class="error"></p>
       <div class="modal-actions">
         <button id="cancelDispose" class="btn ghost" type="button">Cancel</button>
