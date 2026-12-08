@@ -1,5 +1,8 @@
 import { auth, db } from "./firebase-config.js";
 import { TRIAL_DAYS, FEATURES, PLANS, PAYMENT } from "./config.js";
+import * as CFG from "./config.js";
+// Payment / UPI switch lives in js/config.js (PAYMENTS_ENABLED). Anything but `true` = payments OFF.
+const PAYMENTS_ENABLED = CFG.PAYMENTS_ENABLED === true;
 import {
   onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword,
   signOut, updateProfile, sendPasswordResetEmail
@@ -359,10 +362,11 @@ function openPlans() {
   renderPlanGrid();
   renderCart();
   renderOrders();
+  $("payOffNotice").classList.toggle("hidden", PAYMENTS_ENABLED);
   const parts = [];
   if (PAYMENT.supportWhatsApp) parts.push(`<a href="https://wa.me/${esc(PAYMENT.supportWhatsApp)}" target="_blank" rel="noopener">WhatsApp support</a>`);
   if (PAYMENT.supportEmail) parts.push(`<a href="mailto:${esc(PAYMENT.supportEmail)}">${esc(PAYMENT.supportEmail)}</a>`);
-  $("planSupport").innerHTML = parts.length ? "Need help with payment? " + parts.join(" · ") : "";
+  $("planSupport").innerHTML = parts.length ? (PAYMENTS_ENABLED ? "Need help with payment? " : "Need help? ") + parts.join(" · ") : "";
 }
 
 function renderPlanHeader() {
@@ -371,13 +375,16 @@ function renderPlanHeader() {
   const h = $("planHeading"), s = $("planSub");
   if (st.status === "expired") {
     h.textContent = `Your ${TRIAL_DAYS}-day free trial has ended`;
-    s.textContent = "Subscribe to continue using Lawyer Case Diary. Your cases and documents are safe and will be back as soon as your plan is active.";
+    s.textContent = PAYMENTS_ENABLED
+      ? "Subscribe to continue using Lawyer Case Diary. Your cases and documents are safe and will be back as soon as your plan is active."
+      : "Your cases and documents are safe. Online payment is not available yet — please contact support to continue.";
   } else if (st.status === "paid") {
     h.textContent = "Your plan is active";
     s.textContent = `Premium is valid until ${fmtDateObj(st.end)} (${st.daysLeft} days left). You can renew early below.`;
   } else {
     h.textContent = "Choose your plan";
-    s.textContent = `You have ${st.daysLeft} day${st.daysLeft === 1 ? "" : "s"} of free trial left (until ${fmtDateObj(st.end)}). Subscribe any time to keep going without a break.`;
+    s.textContent = `You have ${st.daysLeft} day${st.daysLeft === 1 ? "" : "s"} of free trial left (until ${fmtDateObj(st.end)}).` +
+      (PAYMENTS_ENABLED ? " Subscribe any time to keep going without a break." : " Paid plans will be available soon.");
   }
 }
 
@@ -388,13 +395,16 @@ function renderPlanGrid() {
       <h3>${esc(p.name)}</h3>
       <div class="price">${money(p.price)}<small> / ${esc(p.period)}</small></div>
       <ul>${FEATURES.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
-      <button class="btn ${p.best ? "gold" : "primary"} block" type="button" data-act="add" data-plan="${esc(p.id)}">🛒 Add to cart</button>
+      ${PAYMENTS_ENABLED
+        ? `<button class="btn ${p.best ? "gold" : "primary"} block" type="button" data-act="add" data-plan="${esc(p.id)}">🛒 Add to cart</button>`
+        : `<button class="btn block" type="button" disabled>Coming soon</button>`}
     </div>`).join("");
 }
 
 function renderCart() {
   const plan = PLANS.find((p) => p.id === cart);
   const cartBox = $("cartBox"), coBox = $("checkoutBox");
+  if (!PAYMENTS_ENABLED) { cart = null; checkoutOpen = false; cartBox.classList.add("hidden"); coBox.classList.add("hidden"); return; }
   if (!plan) { cartBox.classList.add("hidden"); coBox.classList.add("hidden"); return; }
 
   cartBox.classList.remove("hidden");
@@ -461,7 +471,7 @@ function renderOrders() {
 
 $("planScreen").addEventListener("click", async (e) => {
   const btn = e.target.closest("[data-act]");
-  if (!btn) return;
+  if (!btn || !PAYMENTS_ENABLED) return;            // payments are switched off
   const act = btn.dataset.act;
   if (act === "add") { cart = btn.dataset.plan; checkoutOpen = false; renderCart(); $("cartBox").scrollIntoView({ behavior: "smooth", block: "center" }); }
   if (act === "remove") { cart = null; checkoutOpen = false; renderCart(); }
