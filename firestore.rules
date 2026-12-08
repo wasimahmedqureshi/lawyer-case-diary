@@ -8,11 +8,22 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/advocates/$(request.auth.uid)).data;
     }
 
-    // Write access = paid subscription still running OR 180-day (6 months) free trial still running.
+    // Admin = a person who has a document in the /admins collection.
+    // Only YOU can create those documents (in Firebase Console); the app can never write to /admins.
+    function isAdmin() {
+      return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    // Write access:
+    //  1) if the admin has set an `accessUntil` date for this user, ONLY that date decides (it can extend OR cut access);
+    //  2) otherwise: paid subscription still running OR 180-day (6 months) free trial still running.
     // (If you change the trial length, change 180 here and TRIAL_DAYS in js/config.js)
     function hasAccess() {
-      return ('subscribedUntil' in acct() && acct().subscribedUntil > request.time)
-          || ('trialStart' in acct() && acct().trialStart + duration.value(180, 'd') > request.time);
+      let a = acct();
+      return ('accessUntil' in a && a.accessUntil > request.time)
+          || (!('accessUntil' in a) && (
+                ('subscribedUntil' in a && a.subscribedUntil > request.time)
+             || ('trialStart' in a && a.trialStart + duration.value(180, 'd') > request.time)));
     }
 
     // ---------------- cases ----------------
@@ -45,19 +56,30 @@ service cloud.firestore {
       allow read, write: if signedIn() && request.auth.uid == uid;
     }
 
-    // Advocate profile + subscription dates.
-    // Users can NOT set or extend subscribedUntil / trialStart – only you can, in Firebase Console.
-    match /advocates/{uid} {
+    // Admin list (documents are created by you in Firebase Console only)
+    match /admins/{uid} {
       allow read: if signedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    // Advocate profile + access dates.
+    // Users can NOT set or extend subscribedUntil / trialStart / accessUntil.
+    // Only an admin can change accessUntil (+ note) – for any user.
+    match /advocates/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
       allow create: if signedIn() && request.auth.uid == uid
                     && request.resource.data.trialStart == request.time
-                    && !('subscribedUntil' in request.resource.data);
-      allow update: if signedIn() && request.auth.uid == uid && (
+                    && !('subscribedUntil' in request.resource.data)
+                    && !('accessUntil' in request.resource.data);
+      allow update: if (signedIn() && request.auth.uid == uid && (
                     request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'enrolment', 'email'])
                     || (!('trialStart' in resource.data)
                         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['trialStart'])
                         && request.resource.data.trialStart == request.time)
-                  );
+                  ))
+                  || (isAdmin()
+                      && request.resource.data.diff(resource.data).affectedKeys()
+                           .hasOnly(['accessUntil', 'accessNote', 'accessUpdatedAt', 'accessUpdatedBy']));
     }
 
     // Subscription payment requests (customer creates, you approve in Console)
