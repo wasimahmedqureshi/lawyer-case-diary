@@ -8,11 +8,11 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/advocates/$(request.auth.uid)).data;
     }
 
-    // Write access = paid subscription still running OR 60-day free trial still running.
-    // (If you change the trial length, change 60 here and TRIAL_DAYS in js/config.js)
+    // Write access = paid subscription still running OR 180-day (6 months) free trial still running.
+    // (If you change the trial length, change 180 here and TRIAL_DAYS in js/config.js)
     function hasAccess() {
       return ('subscribedUntil' in acct() && acct().subscribedUntil > request.time)
-          || ('trialStart' in acct() && acct().trialStart + duration.value(60, 'd') > request.time);
+          || ('trialStart' in acct() && acct().trialStart + duration.value(180, 'd') > request.time);
     }
 
     // ---------------- cases ----------------
