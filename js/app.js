@@ -1374,6 +1374,7 @@ function setView(v) {
   refreshViews();
 }
 function refreshViews() {
+  if (!$("disposalModal").classList.contains("hidden")) renderDisposalList();   // keep the open disposal list up to date
   if (currentView === "calendar") renderCalendar();
   if (currentView === "insights") renderInsights();
 }
@@ -1586,6 +1587,162 @@ $("themeBtn").onclick = () => {
 };
 
 /* =====================================================================
+   disposal list – every disposed case, grouped by case type
+   ===================================================================== */
+function disposedList() {
+  const from = $("dlFrom").value, to = $("dlTo").value, cat = $("dlCategory").value;
+  return cases
+    .filter((c) => c.status === "Disposed")
+    .filter((c) => cat === "all" || catOf(c) === cat)
+    .filter((c) => (!from || (c.disposalDate && c.disposalDate >= from)) && (!to || (c.disposalDate && c.disposalDate <= to)));
+}
+function disposalGroups(list) {
+  const map = new Map();
+  list.forEach((c) => {
+    const key = (c.caseType || "").trim() || "Case type not set";
+    if (!map.has(key)) map.set(key, []);
+    map.get(key).push(c);
+  });
+  const groups = [...map.entries()].map(([type, items]) => ({
+    type,
+    items: items.sort((a, b) => (b.disposalDate || "").localeCompare(a.disposalDate || "") || String(a.caseNumber).localeCompare(String(b.caseNumber)))
+  }));
+  groups.sort((a, b) => b.items.length - a.items.length || a.type.localeCompare(b.type));
+  return groups;
+}
+function renderDisposalList() {
+  const list = disposedList();
+  const groups = disposalGroups(list);
+  $("dlSummary").textContent = list.length
+    ? `${list.length} disposed case${list.length === 1 ? "" : "s"} in ${groups.length} case type${groups.length === 1 ? "" : "s"}`
+    : "";
+  $("dlBody").innerHTML = groups.length ? groups.map((g) => `
+    <div class="dl-group">
+      <h3 class="dl-title">${esc(g.type)} <span class="badge">${g.items.length}</span></h3>
+      <div class="dl-scroll"><table class="dl-table">
+        <thead><tr><th>#</th><th>Case No.</th><th>Appellant vs Respondent</th><th>Court / Section</th><th>Disposed on</th><th>Result</th></tr></thead>
+        <tbody>${g.items.map((c, i) => `
+          <tr>
+            <td>${i + 1}</td>
+            <td><b>${esc(c.caseNumber)}</b><br/><span class="cat-badge cat-${esc(catOf(c))}" style="margin-left:0">${esc(catOf(c))}</span></td>
+            <td>${esc(c.appellant)} <i>vs</i> ${esc(c.respondent)}${c.clientName ? `<br/><small>Client: ${esc(c.clientName)}</small>` : ""}</td>
+            <td>${esc(c.courtName)}<br/><small>${esc(c.section)}</small></td>
+            <td>${esc(fmtDate(c.disposalDate))}</td>
+            <td>${esc(c.disposalNature || "—")}${c.disposalNote ? `<br/><small>${esc(c.disposalNote)}</small>` : ""}${(c.documents || []).some((d) => d.kind === "order") ? ` <span title="Order attached">📜</span>` : ""}</td>
+          </tr>`).join("")}
+        </tbody>
+      </table></div>
+    </div>`).join("")
+    : `<div class="empty"><div class="empty-ic">✔</div><h3>No disposed cases found</h3><p class="muted">Disposed cases will appear here, grouped by case type.</p></div>`;
+}
+$("disposalBtn").onclick = () => {
+  $("dlFrom").value = ""; $("dlTo").value = ""; $("dlCategory").value = "all";
+  $("dlError").textContent = "";
+  renderDisposalList();
+  $("disposalModal").classList.remove("hidden");
+};
+const closeDisposalModal = () => $("disposalModal").classList.add("hidden");
+$("closeDisposalModal").onclick = closeDisposalModal;
+$("dlClose").onclick = closeDisposalModal;
+["dlFrom", "dlTo", "dlCategory"].forEach((id) => $(id).addEventListener("change", renderDisposalList));
+
+$("dlExcel").onclick = () => {
+  const groups = disposalGroups(disposedList());
+  if (!groups.length) { $("dlError").textContent = "No disposed cases to export."; return; }
+  $("dlError").textContent = "";
+  const head = ["Case type", "Category", "Case No.", "Appellant", "Respondent", "Client", "Court", "Section",
+    "Tehsil", "Village", "Khasra", "Disposal date", "Disposal result", "Remarks"];
+  const rows = groups.flatMap((g) => g.items.map((c) => [g.type, catOf(c), c.caseNumber, c.appellant, c.respondent, c.clientName,
+    c.courtName, c.section, c.tehsil, c.village, c.khasra, fmtDate(c.disposalDate).replace("—", ""), c.disposalNature || "", c.disposalNote || ""]));
+  const csv = "﻿" + [head, ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n");
+  triggerDownload(new Blob([csv], { type: "text/csv;charset=utf-8" }), `Disposal-list_${todayISO()}.csv`);
+  toast(`✔ Exported ${rows.length} disposed cases (opens in Excel)`);
+};
+
+$("dlPrint").onclick = () => {
+  const list = disposedList();
+  const groups = disposalGroups(list);
+  if (!groups.length) { $("dlError").textContent = "No disposed cases to print."; return; }
+  $("dlError").textContent = "";
+  const from = $("dlFrom").value, to = $("dlTo").value, cat = $("dlCategory").value;
+  const th = "border:1px solid #b9c4d6;padding:4px;text-align:left";
+  const td = "border:1px solid #b9c4d6;padding:4px;vertical-align:top";
+  const period = from || to ? `Disposed ${from ? "from " + esc(fmtDate(from)) : ""} ${to ? "to " + esc(fmtDate(to)) : ""}` : "All disposed cases";
+  const html = `
+    <div style="font-family:'Segoe UI','Noto Sans','Noto Sans Devanagari',Arial,sans-serif;color:#111;width:100%">
+      <div style="text-align:center;border-bottom:2px solid #0f2742;padding-bottom:8px;margin-bottom:12px">
+        <div style="font-size:20px;font-weight:700;color:#0f2742">Disposal List — Case Type Wise</div>
+        <div style="font-size:12px;margin-top:4px">Advocate: <b>${esc(advocate.name)}</b>${advocate.enrolment ? ` &nbsp;|&nbsp; Enrolment: ${esc(advocate.enrolment)}` : ""}</div>
+        <div style="font-size:12px">${period}${cat !== "all" ? ` &nbsp;|&nbsp; Category: ${esc(cat)}` : ""} &nbsp;|&nbsp; Total disposed: ${list.length}</div>
+      </div>
+      ${groups.map((g) => `
+        <div style="margin-bottom:14px">
+          <div style="background:#0f2742;color:#fff;padding:5px 10px;font-weight:600;font-size:13px;page-break-after:avoid">
+            ${esc(g.type)} &nbsp;(${g.items.length})
+          </div>
+          <table style="width:100%;border-collapse:collapse;font-size:11px;table-layout:fixed">
+            <thead>
+              <tr style="background:#e9eef6">
+                <th style="${th};width:5%">#</th>
+                <th style="${th};width:16%">Case No.</th>
+                <th style="${th};width:29%">Appellant vs Respondent</th>
+                <th style="${th};width:20%">Court / Section</th>
+                <th style="${th};width:12%">Disposed on</th>
+                <th style="${th};width:18%">Result</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${g.items.map((c, i) => `
+                <tr style="page-break-inside:avoid">
+                  <td style="${td}">${i + 1}</td>
+                  <td style="${td}"><b>${esc(c.caseNumber)}</b></td>
+                  <td style="${td}">${esc(c.appellant)}<br/><i>vs</i><br/>${esc(c.respondent)}</td>
+                  <td style="${td}">${esc(c.courtName)}<br/><small>${esc(c.section)}</small></td>
+                  <td style="${td}">${esc(fmtDate(c.disposalDate))}</td>
+                  <td style="${td}">${esc(c.disposalNature || "—")}${c.disposalNote ? `<br/><small>${esc(c.disposalNote)}</small>` : ""}</td>
+                </tr>`).join("")}
+            </tbody>
+          </table>
+        </div>`).join("")}
+      <div style="font-size:10px;color:#666;text-align:right;margin-top:10px">Generated on ${esc(fmtDate(todayISO()))} · Lawyer Case Diary</div>
+    </div>`;
+
+  const fileTitle = `Disposal-list_${todayISO()}`;
+  const frame = document.createElement("iframe");
+  frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;";
+  document.body.appendChild(frame);
+  const fdoc = frame.contentWindow.document;
+  fdoc.open();
+  fdoc.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${fileTitle}</title>
+    <style>
+      @page { size: A4 portrait; margin: 12mm; }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; padding: 0; background: #fff; }
+      body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      table { table-layout: fixed; width: 100%; }
+      td, th { word-wrap: break-word; overflow-wrap: anywhere; }
+      tr, thead { page-break-inside: avoid; }
+    </style></head><body>${html}</body></html>`);
+  fdoc.close();
+
+  const oldTitle = document.title;
+  const cleanup = () => { document.title = oldTitle; setTimeout(() => frame.remove(), 500); };
+  setTimeout(() => {
+    try {
+      document.title = fileTitle;
+      frame.contentWindow.focus();
+      frame.contentWindow.onafterprint = cleanup;
+      frame.contentWindow.print();
+      toast('In the print window choose "Save as PDF" to download.', 5000);
+    } catch (err) {
+      console.error(err);
+      $("dlError").textContent = "Could not open print window: " + (err.message || err);
+      cleanup();
+    }
+  }, 400);
+};
+
+/* =====================================================================
    admin panel – the admin decides how many days of access each user gets
    (works without any payment; users can never change these fields themselves)
    ===================================================================== */
@@ -1728,6 +1885,7 @@ document.addEventListener("keydown", (e) => {
   if (!$("reportModal").classList.contains("hidden")) closeReport();
   if (!$("dateModal").classList.contains("hidden")) closeDateModal();
   if (!$("disposeModal").classList.contains("hidden")) closeDisposeModal();
+  if (!$("disposalModal").classList.contains("hidden")) closeDisposalModal();
   if (!$("previewModal").classList.contains("hidden")) $("closePreview").click();
 });
 
