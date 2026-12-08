@@ -457,6 +457,28 @@ a.btn { text-decoration: none; display: inline-block; }
 [data-theme="dark"] .pill.warn { background: #3b2e10; color: #ffd27a; border-color: #7a5a1d; }
 [data-theme="dark"] .auth-hero { background: radial-gradient(circle at 20% 10%, #1b4478 0%, #0b1b30 60%); }
 
+/* ---------- v4: case category, disposal ---------- */
+.cat-badge { display: inline-block; margin-left: 8px; padding: 2px 9px; border-radius: 20px; font-size: .7rem; font-weight: 800; letter-spacing: .3px; vertical-align: 1px; text-transform: uppercase; }
+.cat-badge.cat-Criminal { background: #fdeceb; color: #a82a1d; }
+.cat-badge.cat-Revenue { background: #e3edff; color: #1f55b3; }
+.cat-badge.cat-Other { background: #ece8fb; color: #5a45b8; }
+.btn.ok { color: var(--ok); border-color: #b8e8cc; }
+.btn.ok:hover { background: #e3f8ec; }
+.disp-line { margin: 8px 0 0; font-size: .86rem; color: var(--ok); background: #eefaf3; border: 1px solid #c9ecd9; border-radius: 10px; padding: 6px 10px; }
+.disp-line b { font-weight: 700; }
+.toolbar select { max-width: 170px; }
+@media (max-width: 640px) {
+  .toolbar { flex-wrap: wrap; }
+  .toolbar .search-wrap { flex: 1 1 100%; }
+  .toolbar select { flex: 1; max-width: none; }
+}
+[data-theme="dark"] .cat-badge.cat-Criminal { background: #3d1f23; color: #ff9a90; }
+[data-theme="dark"] .cat-badge.cat-Revenue { background: #16345e; color: #9cc3ff; }
+[data-theme="dark"] .cat-badge.cat-Other { background: #2a2352; color: #bdb2ff; }
+[data-theme="dark"] .btn.ok { color: #6fe0a8; border-color: #1d5a3d; }
+[data-theme="dark"] .btn.ok:hover { background: #113626; }
+[data-theme="dark"] .disp-line { background: #0f2b21; border-color: #1d5a3d; color: #7be6ae; }
+
 /* mobile polish */
 .pill { white-space: nowrap; }
 @media (max-width: 640px) {
