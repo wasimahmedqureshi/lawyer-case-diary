@@ -9,7 +9,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {
   collection, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, query, where,
-  onSnapshot, runTransaction, serverTimestamp
+  onSnapshot, runTransaction, serverTimestamp, Timestamp, deleteField
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 /* =====================================================================
@@ -120,7 +120,9 @@ function authMessage(e) {
    ===================================================================== */
 let currentUser = null;
 let advocate = { name: "", enrolment: "" };
-let account = { trialStart: null, subscribedUntil: null };
+let account = { trialStart: null, subscribedUntil: null, accessUntil: null };
+let isAdmin = false;              // true if /admins/{uid} exists (created by you in Firebase Console)
+let adminUsers = [], adminDrafts = {}, unsubAdmin = null;
 let cases = [];
 let orders = [];
 let editing = null;
@@ -134,7 +136,7 @@ let checkoutOpen = false;
 let screen = "splash";
 let unsubCases = null, unsubAccount = null, unsubOrders = null, accessTimer = null;
 
-const SCREENS = { splash: "splash", auth: "authScreen", plan: "planScreen", app: "appScreen" };
+const SCREENS = { splash: "splash", auth: "authScreen", plan: "planScreen", app: "appScreen", admin: "adminScreen" };
 function showScreen(name) {
   screen = name;
   Object.entries(SCREENS).forEach(([k, id]) => $(id).classList.toggle("hidden", k !== name));
@@ -203,10 +205,11 @@ $("forgotBtn").onclick = async () => {
 
 $("logoutBtn").onclick = () => signOut(auth);
 $("planLogout").onclick = () => signOut(auth);
+$("adminLogout").onclick = () => signOut(auth);
 
 function stopAll() {
-  [unsubCases, unsubAccount, unsubOrders].forEach((u) => u && u());
-  unsubCases = unsubAccount = unsubOrders = null;
+  [unsubCases, unsubAccount, unsubOrders, unsubAdmin].forEach((u) => u && u());
+  unsubCases = unsubAccount = unsubOrders = unsubAdmin = null;
   live.server = false; live.lastSync = null;
   clearInterval(accessTimer);
   accessTimer = null;
@@ -217,11 +220,21 @@ onAuthStateChanged(auth, (user) => {
   currentUser = user;
   cases = []; orders = []; cart = null; checkoutOpen = false;
   locked = false; trialFixRequested = false;
-  account = { trialStart: null, subscribedUntil: null };
+  account = { trialStart: null, subscribedUntil: null, accessUntil: null };
+  isAdmin = false; adminUsers = []; adminDrafts = {};
+  $("adminBtn").classList.add("hidden");
   if (!user) { showScreen("auth"); return; }
 
   showScreen("splash");
   const accRef = doc(db, "advocates", user.uid);
+
+  // is this person an admin? (the /admins/{uid} document can only be created by you in Firebase Console)
+  getDoc(doc(db, "admins", user.uid)).then((s) => {
+    if (currentUser !== user) return;
+    isAdmin = s.exists();
+    $("adminBtn").classList.toggle("hidden", !isAdmin);
+    applyAccess();
+  }).catch(() => { /* not an admin */ });
 
   unsubAccount = onSnapshot(accRef, async (snap) => {
     if (!snap.exists()) {
@@ -245,7 +258,8 @@ onAuthStateChanged(auth, (user) => {
     advocate = { name: d.name || user.displayName || user.email, enrolment: d.enrolment || "" };
     account = {
       trialStart: d.trialStart.toDate(),
-      subscribedUntil: d.subscribedUntil ? d.subscribedUntil.toDate() : null
+      subscribedUntil: d.subscribedUntil ? d.subscribedUntil.toDate() : null,
+      accessUntil: d.accessUntil ? d.accessUntil.toDate() : null      // set by the admin; overrides trial / plan
     };
     applyAccess();
   }, (err) => {
@@ -266,12 +280,19 @@ onAuthStateChanged(auth, (user) => {
 /* =====================================================================
    trial / subscription state
    ===================================================================== */
-function accessState() {
+function accessState(acc = account) {
   const now = Date.now();
-  if (account.subscribedUntil && account.subscribedUntil.getTime() > now) {
-    return { status: "paid", daysLeft: Math.ceil((account.subscribedUntil.getTime() - now) / DAY), end: account.subscribedUntil };
+  if (acc.accessUntil) {            // the admin decided this user's access date: it overrides trial and plan
+    const left = acc.accessUntil.getTime() - now;
+    return left > 0
+      ? { status: "granted", daysLeft: Math.ceil(left / DAY), end: acc.accessUntil }
+      : { status: "expired", daysLeft: 0, end: acc.accessUntil, byAdmin: true };
   }
-  const end = new Date(account.trialStart.getTime() + TRIAL_DAYS * DAY);
+  if (acc.subscribedUntil && acc.subscribedUntil.getTime() > now) {
+    return { status: "paid", daysLeft: Math.ceil((acc.subscribedUntil.getTime() - now) / DAY), end: acc.subscribedUntil };
+  }
+  if (!acc.trialStart) return { status: "trial", daysLeft: TRIAL_DAYS, end: null };
+  const end = new Date(acc.trialStart.getTime() + TRIAL_DAYS * DAY);
   if (now < end.getTime()) return { status: "trial", daysLeft: Math.ceil((end.getTime() - now) / DAY), end };
   return { status: "expired", daysLeft: 0, end };
 }
@@ -280,7 +301,13 @@ function updatePill(st) {
   const p = $("planPill");
   p.classList.remove("warn", "ok");
   const s = st.daysLeft === 1 ? "" : "s";
-  if (st.status === "paid") {
+  if (st.status === "granted") {
+    p.textContent = `✔ Access · ${st.daysLeft} day${s} left`;
+    p.classList.add(st.daysLeft <= 7 ? "warn" : "ok");
+  } else if (st.status === "expired") {
+    p.textContent = "⛔ Access ended";
+    p.classList.add("warn");
+  } else if (st.status === "paid") {
     p.textContent = `✔ Premium · ${st.daysLeft} day${s} left`;
     p.classList.add(st.daysLeft <= 7 ? "warn" : "ok");
   } else {
@@ -295,7 +322,7 @@ function applyAccess() {
   $("advName").textContent = advocate.name;
   $("welcome").textContent = `Welcome, ${advocate.name}`;
 
-  if (st.status === "expired") {
+  if (st.status === "expired" && !isAdmin) {          // admins are never locked out of the panel
     if (unsubCases) { unsubCases(); unsubCases = null; }
     locked = true;
     openPlans();
@@ -305,7 +332,7 @@ function applyAccess() {
   if (locked) {
     locked = false;
     showScreen("app");
-    toast("✔ Subscription active. Thank you!");
+    toast("✔ Your access is active. Thank you!");
   } else if (screen === "splash") {
     showScreen("app");
   }
@@ -373,7 +400,13 @@ function renderPlanHeader() {
   if (!account.trialStart) return;
   const st = accessState();
   const h = $("planHeading"), s = $("planSub");
-  if (st.status === "expired") {
+  if (st.status === "expired" && st.byAdmin) {
+    h.textContent = "Your access period has ended";
+    s.textContent = "Your cases and documents are safe. Please contact the administrator to get your access extended.";
+  } else if (st.status === "granted") {
+    h.textContent = "Your access is active";
+    s.textContent = `Access is valid until ${fmtDateObj(st.end)} (${st.daysLeft} day${st.daysLeft === 1 ? "" : "s"} left).`;
+  } else if (st.status === "expired") {
     h.textContent = `Your ${TRIAL_DAYS}-day free trial has ended`;
     s.textContent = PAYMENTS_ENABLED
       ? "Subscribe to continue using Lawyer Case Diary. Your cases and documents are safe and will be back as soon as your plan is active."
@@ -1551,6 +1584,140 @@ $("themeBtn").onclick = () => {
   try { localStorage.setItem("lcd-theme", theme); } catch (_) {}
   refreshViews();
 };
+
+/* =====================================================================
+   admin panel – the admin decides how many days of access each user gets
+   (works without any payment; users can never change these fields themselves)
+   ===================================================================== */
+$("adminBtn").onclick = () => { showScreen("admin"); startAdmin(); renderAdmin(); };
+$("adminBack").onclick = () => showScreen("app");
+
+function startAdmin() {
+  if (unsubAdmin || !isAdmin) return;
+  $("adminError").textContent = "";
+  unsubAdmin = onSnapshot(collection(db, "advocates"), (snap) => {
+    adminUsers = snap.docs.map((d) => {
+      const x = d.data({ serverTimestamps: "estimate" });
+      return {
+        uid: d.id, name: x.name || "", email: x.email || "", enrolment: x.enrolment || "", note: x.accessNote || "",
+        acc: {
+          trialStart: x.trialStart ? x.trialStart.toDate() : null,
+          subscribedUntil: x.subscribedUntil ? x.subscribedUntil.toDate() : null,
+          accessUntil: x.accessUntil ? x.accessUntil.toDate() : null
+        },
+        joined: x.createdAt ? x.createdAt.toDate() : (x.trialStart ? x.trialStart.toDate() : null)
+      };
+    });
+    adminUsers.sort((a, b) => (b.joined?.getTime() ?? 0) - (a.joined?.getTime() ?? 0));
+    renderAdmin();
+  }, (err) => {
+    console.error(err);
+    unsubAdmin = null;
+    $("adminError").textContent = "Could not load users: " + err.message + " — publish the latest firestore.rules and make sure your /admins document exists.";
+  });
+}
+
+function adminStatus(st) {
+  const s = st.daysLeft === 1 ? "" : "s";
+  const until = st.end ? ` <span class="muted small">until ${esc(fmtDateObj(st.end))}</span>` : "";
+  if (st.status === "granted") return `<span class="badge ok">Admin access · ${st.daysLeft} day${s} left</span>${until}`;
+  if (st.status === "paid") return `<span class="badge ok">Paid · ${st.daysLeft} day${s} left</span>${until}`;
+  if (st.status === "trial") return `<span class="badge warn">Default trial · ${st.daysLeft} day${s} left</span>${until}`;
+  return `<span class="badge late">${st.byAdmin ? "No access (cut by admin)" : "No access (trial ended)"}</span>${until}`;
+}
+
+function renderAdmin() {
+  if (screen !== "admin") return;
+  const term = $("adminSearch").value.trim().toLowerCase();
+  const states = adminUsers.map((u) => ({ u, st: accessState(u.acc) }));
+  const withAccess = states.filter((x) => x.st.status !== "expired").length;
+  $("adminStats").innerHTML = `
+    <div class="kpi"><div class="k">Total users</div><div class="v">${adminUsers.length}</div></div>
+    <div class="kpi"><div class="k">With access now</div><div class="v" style="color:var(--ok)">${withAccess}</div></div>
+    <div class="kpi"><div class="k">No access</div><div class="v" style="color:${adminUsers.length - withAccess ? "var(--danger)" : "var(--ink)"}">${adminUsers.length - withAccess}</div></div>`;
+
+  const list = states.filter(({ u }) => !term || [u.name, u.email, u.enrolment].join(" ").toLowerCase().includes(term));
+  $("adminList").innerHTML = list.length ? list.map(({ u, st }) => {
+    const dr = adminDrafts[u.uid] || {};
+    const days = dr.days ?? "";
+    const note = dr.note ?? u.note;
+    return `
+    <div class="adm-row" data-uid="${esc(u.uid)}">
+      <div class="adm-info">
+        <div class="adm-name">${esc(u.name || "(no name)")}${u.uid === currentUser.uid ? ` <span class="badge">You</span>` : ""}</div>
+        <div class="muted small">${esc(u.email)}${u.enrolment ? " · " + esc(u.enrolment) : ""}${u.joined ? " · joined " + esc(fmtDateObj(u.joined)) : ""}</div>
+        <div class="adm-status">${adminStatus(st)}</div>
+      </div>
+      <div class="adm-actions">
+        <div class="adm-line">
+          <input class="adm-days" type="number" min="1" max="3650" step="1" inputmode="numeric" placeholder="Days" value="${esc(days)}" aria-label="Days of access" />
+          <button class="btn sm primary" type="button" data-adm="grant" data-uid="${esc(u.uid)}" title="Access = today + these days">Set from today</button>
+          <button class="btn sm" type="button" data-adm="extend" data-uid="${esc(u.uid)}" title="Add these days after the current end date">+ Extend</button>
+        </div>
+        <div class="adm-line">
+          ${[30, 90, 180, 365].map((n) => `<button class="btn sm ghost" type="button" data-adm="preset" data-days="${n}" data-uid="${esc(u.uid)}">${n}d</button>`).join("")}
+          <button class="btn sm danger" type="button" data-adm="cut" data-uid="${esc(u.uid)}">⛔ Cut access</button>
+          <button class="btn sm" type="button" data-adm="reset" data-uid="${esc(u.uid)}" title="Go back to the normal free trial">↺ Default</button>
+        </div>
+        <input class="adm-note" type="text" maxlength="160" placeholder="Note (optional) – e.g. paid cash, demo user" value="${esc(note)}" aria-label="Note" />
+      </div>
+    </div>`;
+  }).join("") : `<div class="empty"><div class="empty-ic">👥</div><h3>No users found</h3></div>`;
+}
+$("adminSearch").addEventListener("input", renderAdmin);
+
+// keep what the admin has typed even if the list refreshes in the background
+$("adminList").addEventListener("input", (e) => {
+  const row = e.target.closest(".adm-row");
+  if (!row) return;
+  adminDrafts[row.dataset.uid] = { days: row.querySelector(".adm-days").value, note: row.querySelector(".adm-note").value };
+});
+
+async function adminSave(u, data, okMsg) {
+  try {
+    await withTimeout(updateDoc(doc(db, "advocates", u.uid), {
+      ...data, accessUpdatedAt: serverTimestamp(), accessUpdatedBy: currentUser.email || currentUser.uid
+    }), 20000, "Saving timed out. Check your internet connection.");
+    delete adminDrafts[u.uid];
+    toast(okMsg);
+  } catch (err) {
+    toast("Could not update: " + (err.message || err), 7000);
+  }
+}
+
+$("adminList").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-adm]");
+  if (!b || !isAdmin) return;
+  const u = adminUsers.find((x) => x.uid === b.dataset.uid);
+  const row = b.closest(".adm-row");
+  if (!u || !row) return;
+  const act = b.dataset.adm;
+  const input = row.querySelector(".adm-days");
+  if (act === "preset") {
+    input.value = b.dataset.days;
+    adminDrafts[u.uid] = { days: input.value, note: row.querySelector(".adm-note").value };
+    return;
+  }
+  const note = row.querySelector(".adm-note").value.trim();
+  const n = Math.floor(Number(input.value));
+  const who = u.name || u.email;
+  const st = accessState(u.acc);
+
+  if (act === "grant" || act === "extend") {
+    if (!(n >= 1 && n <= 3650)) { toast("Enter the number of days (1 to 3650)."); input.focus(); return; }
+    let base = Date.now();
+    if (act === "extend" && st.status !== "expired" && st.end && st.end.getTime() > base) base = st.end.getTime();
+    const end = new Date(base + n * DAY);
+    adminSave(u, { accessUntil: Timestamp.fromDate(end), accessNote: note },
+      `✔ ${who}: access until ${fmtDateObj(end)} (${n} day${n === 1 ? "" : "s"} ${act === "extend" ? "added" : "from today"})`);
+  } else if (act === "cut") {
+    if (!confirm(`Cut access for ${who} right now?\nTheir cases stay safe, but they cannot use the app until you give access again.`)) return;
+    adminSave(u, { accessUntil: Timestamp.fromMillis(Date.now()), accessNote: note }, `⛔ ${who}: access cut`);
+  } else if (act === "reset") {
+    if (!confirm(`Reset ${who} to the default ${TRIAL_DAYS}-day free trial?`)) return;
+    adminSave(u, { accessUntil: deleteField(), accessNote: note }, `↺ ${who}: back to the default trial`);
+  }
+});
 
 /* =====================================================================
    misc
