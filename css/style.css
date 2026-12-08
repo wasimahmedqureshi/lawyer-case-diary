@@ -481,6 +481,16 @@ a.btn { text-decoration: none; display: inline-block; }
 [data-theme="dark"] .btn.ok:hover { background: #113626; }
 [data-theme="dark"] .disp-line { background: #0f2b21; border-color: #1d5a3d; color: #7be6ae; }
 
+/* ---------- v6: disposal list ---------- */
+.dl-group { margin-top: 18px; }
+.dl-title { margin: 0 0 8px !important; padding: 0 !important; border: none !important; font-size: 1rem !important; text-transform: none !important; letter-spacing: 0 !important; color: var(--ink) !important; display: flex; align-items: center; gap: 8px; }
+.dl-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; }
+.dl-table { width: 100%; border-collapse: collapse; font-size: .86rem; min-width: 640px; }
+.dl-table th { text-align: left; background: #eef3fa; color: var(--navy-2); font-size: .74rem; text-transform: uppercase; letter-spacing: .4px; padding: 8px 10px; white-space: nowrap; }
+.dl-table td { padding: 9px 10px; border-top: 1px solid var(--line); vertical-align: top; }
+.dl-table small { color: var(--muted); }
+[data-theme="dark"] .dl-table th { background: #1b3050; color: #8db4ea; }
+
 /* ---------- v5: admin panel ---------- */
 .admin-screen { min-height: 100vh; background: radial-gradient(circle at 50% -10%, #dfe9fa 0%, var(--bg) 55%); padding: 18px 16px 60px; }
 .adm-wrap { max-width: 980px; }
