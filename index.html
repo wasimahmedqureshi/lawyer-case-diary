@@ -143,6 +143,12 @@
               <span class="search-ic">🔍</span>
               <input id="searchInput" type="search" placeholder="Search name, case no., khasra, village, court…" />
             </div>
+            <select id="categoryFilter" aria-label="Case category">
+              <option value="all">All categories</option>
+              <option value="Criminal">Criminal</option>
+              <option value="Revenue">Revenue</option>
+              <option value="Other">Other</option>
+            </select>
             <select id="statusFilter">
               <option value="all">All status</option>
               <option value="Pending">Pending</option>
@@ -205,20 +211,16 @@
 
         <h3>Case details</h3>
         <div class="grid">
+          <label>Case category *
+            <select name="category" id="categorySelect" required>
+              <option value="Criminal">Criminal cases (आपराधिक)</option>
+              <option value="Revenue">Revenue cases (राजस्व)</option>
+              <option value="Other">Other (अन्य)</option>
+            </select>
+          </label>
           <label>Case type *
-            <input name="caseType" type="text" list="caseTypes" required placeholder="Appeal / Revision / Suit…" />
-            <datalist id="caseTypes">
-              <option value="Appeal"></option>
-              <option value="Revision"></option>
-              <option value="Revenue Suit"></option>
-              <option value="Review"></option>
-              <option value="Reference"></option>
-              <option value="Execution"></option>
-              <option value="Partition"></option>
-              <option value="Demarcation"></option>
-              <option value="Mutation Dispute"></option>
-              <option value="Miscellaneous"></option>
-            </datalist>
+            <input name="caseType" type="text" list="caseTypes" required placeholder="Select or type case type…" autocomplete="off" />
+            <datalist id="caseTypes"></datalist>
           </label>
           <label>Legal section *
             <input name="section" type="text" required placeholder="e.g. Sec. 75 / 250" />
@@ -258,10 +260,14 @@
               <option value="Disposed">Disposed</option>
             </select>
           </label>
-          <label id="disposalWrap" class="hidden">Disposal date
+          <label id="disposalWrap" class="hidden">Disposal date *
             <input name="disposalDate" type="date" />
           </label>
+          <label id="natureWrap" class="hidden">Disposal result / nature
+            <input name="disposalNature" type="text" list="disposalNatures" placeholder="Select or type result…" autocomplete="off" />
+          </label>
         </div>
+        <datalist id="disposalNatures"></datalist>
         <label>Notes / purpose of hearing
           <textarea name="notes" rows="3"></textarea>
         </label>
@@ -308,6 +314,14 @@
           <input id="repTo" type="date" />
         </label>
       </div>
+      <label>Case category
+        <select id="repCategory">
+          <option value="all">All categories</option>
+          <option value="Criminal">Criminal</option>
+          <option value="Revenue">Revenue</option>
+          <option value="Other">Other</option>
+        </select>
+      </label>
       <p class="muted">Only pending cases with a hearing date in this range are included, grouped date-wise.</p>
       <p id="reportError" class="error"></p>
       <div class="modal-actions">
@@ -361,6 +375,31 @@
       <div class="modal-actions">
         <button id="cancelDate" class="btn ghost" type="button">Cancel</button>
         <button id="saveDate" class="btn primary" type="button">Save date</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ DISPOSE CASE ============ -->
+  <div id="disposeModal" class="modal hidden center-modal" role="dialog" aria-modal="true">
+    <div class="modal-box small-box">
+      <div class="modal-head">
+        <h2>Dispose case (फाइल निस्तारण)</h2>
+        <button id="closeDisposeModal" class="icon-btn" type="button" aria-label="Close">✕</button>
+      </div>
+      <p id="disposeCaseInfo" class="muted"></p>
+      <label>Disposal date *
+        <input id="disposeDate" type="date" />
+      </label>
+      <label>Disposal result / nature
+        <input id="disposeNature" type="text" list="disposalNatures" placeholder="Select or type result…" autocomplete="off" />
+      </label>
+      <label>Remarks <span class="opt">(optional)</span>
+        <textarea id="disposeNote" rows="2" placeholder="e.g. Order dated … passed, copy received"></textarea>
+      </label>
+      <p id="disposeError" class="error"></p>
+      <div class="modal-actions">
+        <button id="cancelDispose" class="btn ghost" type="button">Cancel</button>
+        <button id="saveDispose" class="btn primary" type="button">✔ Mark as disposed</button>
       </div>
     </div>
   </div>
