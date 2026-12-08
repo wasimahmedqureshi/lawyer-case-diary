@@ -94,6 +94,29 @@
     </div>
   </section>
 
+  <!-- ============ ADMIN: USER ACCESS ============ -->
+  <section id="adminScreen" class="admin-screen hidden">
+    <div class="plan-wrap adm-wrap">
+      <div class="plan-top">
+        <button id="adminBack" class="btn ghost" type="button">← Back to diary</button>
+        <button id="adminLogout" class="btn ghost" type="button">Logout</button>
+      </div>
+      <div class="plan-head">
+        <h1>🛠 Admin — user access</h1>
+        <p class="muted">Decide how many days of access each user gets. Changes apply to the user immediately.</p>
+      </div>
+      <div id="adminStats" class="adm-stats"></div>
+      <section class="toolbar">
+        <div class="search-wrap">
+          <span class="search-ic">🔍</span>
+          <input id="adminSearch" type="search" placeholder="Search name, email or enrolment…" />
+        </div>
+      </section>
+      <p id="adminError" class="error"></p>
+      <div id="adminList" class="adm-list"></div>
+    </div>
+  </section>
+
   <!-- ============ APP ============ -->
   <div id="appScreen" class="hidden">
     <header class="topbar">
@@ -101,6 +124,7 @@
       <div class="topbar-right">
         <button id="themeBtn" class="icon-chip" type="button" title="Dark / light mode" aria-label="Toggle dark mode">🌙</button>
         <span id="liveDot" class="live connecting" title="Connecting to server…"><i></i><b>Connecting…</b></span>
+        <button id="adminBtn" class="btn ghost light sm hidden" type="button" title="Manage user access">🛠 Admin</button>
         <button id="planPill" class="pill" type="button" title="View subscription"></button>
         <span id="advName" class="adv-name"></span>
         <button id="logoutBtn" class="btn ghost light sm" type="button">Logout</button>
