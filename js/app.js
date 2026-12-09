@@ -3,6 +3,11 @@ import { TRIAL_DAYS, FEATURES, PLANS, PAYMENT } from "./config.js";
 import * as CFG from "./config.js";
 // Payment / UPI switch lives in js/config.js (PAYMENTS_ENABLED). Anything but `true` = payments OFF.
 const PAYMENTS_ENABLED = CFG.PAYMENTS_ENABLED === true;
+// Auto-logout after N idle minutes (js/config.js → INACTIVITY_MINUTES, 0 = off). Defaults to 30 if the setting is missing.
+const IDLE_MIN = Number.isFinite(CFG.INACTIVITY_MINUTES) ? CFG.INACTIVITY_MINUTES : 30;
+const MIN_SIGNUP_PASSWORD = 8;
+// only allow normal web links for legacy document URLs (blocks javascript: and similar)
+const safeHref = (u) => (/^https?:\/\//i.test(String(u || "")) ? u : "#");
 import {
   onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword,
   signOut, updateProfile, sendPasswordResetEmail
@@ -20,7 +25,9 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const money = (n) => "₹" + Number(n).toLocaleString("en-IN");
 const DAY = 86400000;
-const MAX_FILE = 5 * 1024 * 1024;     // 5 MB per document
+const MAX_FILE = 5 * 1024 * 1024;     // 5 MB per document (images / Word / text)
+// A PDF may not be bigger than (number of pages × this many KB). Change in js/config.js → PDF_MAX_KB_PER_PAGE.
+const PDF_KB_PER_PAGE = Number.isFinite(CFG.PDF_MAX_KB_PER_PAGE) && CFG.PDF_MAX_KB_PER_PAGE > 0 ? CFG.PDF_MAX_KB_PER_PAGE : 100;
 const CHUNK = 700000;                 // base64 characters per Firestore chunk (< 1 MiB doc limit)
 
 /* ---------- case categories, case types and disposal results ---------- */
@@ -155,8 +162,19 @@ function setAuthMode(signup) {
   $("authHeading").textContent = signup ? "Create your account" : "Welcome back";
   $("authSub").textContent = signup ? `Start your ${TRIAL_DAYS}-day free trial. No card needed.` : "Login to open your case diary.";
   $("authPassword").autocomplete = signup ? "new-password" : "current-password";
+  $("authPassword").placeholder = signup ? `At least ${MIN_SIGNUP_PASSWORD} characters` : "Your password";
+  $("authPassword").minLength = signup ? MIN_SIGNUP_PASSWORD : 6;      // old accounts may still have 6-character passwords
   $("authError").textContent = "";
 }
+
+// show / hide password
+$("pwToggle").onclick = () => {
+  const inp = $("authPassword");
+  const show = inp.type === "password";
+  inp.type = show ? "text" : "password";
+  $("pwToggle").textContent = show ? "🙈" : "👁";
+  $("pwToggle").setAttribute("aria-label", show ? "Hide password" : "Show password");
+};
 $("tabLogin").onclick = () => setAuthMode(false);
 $("tabSignup").onclick = () => setAuthMode(true);
 
@@ -170,6 +188,7 @@ $("authForm").addEventListener("submit", async (e) => {
     if (signupMode) {
       const name = $("authName").value.trim();
       if (!name) throw { code: "x", message: "Please enter the advocate name." };
+      if (password.length < MIN_SIGNUP_PASSWORD) throw { code: "x", message: `Password must be at least ${MIN_SIGNUP_PASSWORD} characters.` };
       signupInProgress = true;
       const cred = await createUserWithEmailAndPassword(auth, email, password);
       try {
@@ -206,6 +225,27 @@ $("forgotBtn").onclick = async () => {
 $("logoutBtn").onclick = () => signOut(auth);
 $("planLogout").onclick = () => signOut(auth);
 $("adminLogout").onclick = () => signOut(auth);
+
+/* ---------- safety: automatic logout after inactivity ---------- */
+let lastActive = Date.now(), idleWarned = false;
+function markActive() { lastActive = Date.now(); idleWarned = false; }
+["click", "keydown", "touchstart", "mousemove", "scroll", "wheel"].forEach((ev) =>
+  document.addEventListener(ev, markActive, { passive: true, capture: true }));
+if (IDLE_MIN > 0) {
+  setInterval(() => {
+    if (!currentUser) { markActive(); return; }
+    const idleMs = Date.now() - lastActive, limit = IDLE_MIN * 60000;
+    if (idleMs >= limit) {
+      markActive();
+      signOut(auth).then(() => {
+        $("authError").textContent = `You were logged out after ${IDLE_MIN} minutes of inactivity. Please login again.`;
+      });
+    } else if (idleMs >= limit - 60000 && !idleWarned) {
+      idleWarned = true;
+      toast("⏱ You will be logged out in 1 minute because of inactivity. Tap or move the mouse to stay logged in.", 9000);
+    }
+  }, 15000);
+}
 
 function stopAll() {
   [unsubCases, unsubAccount, unsubOrders, unsubAdmin].forEach((u) => u && u());
@@ -608,7 +648,7 @@ function render() {
     const isToday = !disposed && c.nextHearing === today;
     const late = !disposed && c.nextHearing && c.nextHearing < today;
     const docs = (c.documents || []).map((d) => d.url
-      ? `<a class="doc-chip ${d.kind === "order" ? "order" : ""}" href="${esc(d.url)}" target="_blank" rel="noopener">${d.kind === "order" ? "📜 Order: " : "📎 "}${esc(d.name)}</a>`
+      ? `<a class="doc-chip ${d.kind === "order" ? "order" : ""}" href="${esc(safeHref(d.url))}" target="_blank" rel="noopener noreferrer">${d.kind === "order" ? "📜 Order: " : "📎 "}${esc(d.name)}</a>`
       : `<button class="doc-chip ${d.kind === "order" ? "order" : ""}" type="button" data-open="${esc(c.id)}" data-file="${esc(d.id)}">${d.kind === "order" ? "📜 Order: " : "📎 "}${esc(d.name)}</button>`).join("");
     let badge;
     if (disposed) badge = `<span class="badge ok">Disposed ${esc(fmtDate(c.disposalDate))}</span>`;
@@ -682,6 +722,93 @@ function fileToBase64(file) {
     r.onerror = () => reject(r.error || new Error("Could not read the file."));
     r.readAsDataURL(file);
   });
+}
+
+/* ---------- upload rules ----------
+   • PDF: at most PDF_KB_PER_PAGE KB for every page  (size ≤ pages × 100 KB)
+   • any file: at most 5 MB                                                   */
+const fmtSize = (b) => (b >= 1048576 ? (b / 1048576).toFixed(2) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB");
+const isPdf = (f) => f.type === "application/pdf" || /\.pdf$/i.test(f.name);
+const pgs = (n) => `${n} page${n === 1 ? "" : "s"}`;
+
+async function countPdfPages(file) {
+  try {
+    const lib = await ensurePdfJs();
+    const pdf = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+    const n = pdf.numPages;
+    try { pdf.destroy(); } catch (_) { /* ignore */ }
+    if (n > 0) return n;
+  } catch (e) { console.warn("pdf.js page count failed, using fallback", e); }
+  try {                                   // fallback: count the page objects in the raw file
+    const txt = new TextDecoder("latin1").decode(new Uint8Array(await file.arrayBuffer()));
+    const m = txt.match(/\/Type\s*\/Page(?![A-Za-z])/g);
+    return m ? m.length : 0;
+  } catch (_) { return 0; }
+}
+
+async function checkUploadFile(file) {
+  if (file.size > MAX_FILE) {
+    return { file, ok: false, msg: `"${file.name}" is ${fmtSize(file.size)} — larger than the 5 MB limit.` };
+  }
+  if (!isPdf(file)) return { file, ok: true, msg: `${file.name} — ${fmtSize(file.size)}` };
+
+  const perPage = PDF_KB_PER_PAGE * 1024;
+  const pages = await countPdfPages(file);
+  if (!pages) {
+    if (file.size <= perPage) return { file, ok: true, msg: `${file.name} — ${fmtSize(file.size)}` };
+    return { file, ok: false, msg: `The page count of "${file.name}" (${fmtSize(file.size)}) could not be read, so only PDFs up to ${PDF_KB_PER_PAGE} KB are accepted. Please compress the PDF and try again.` };
+  }
+  const maxBytes = pages * perPage;
+  const kbPerPage = Math.ceil(file.size / pages / 1024);
+  if (file.size > maxBytes) {
+    return { file, ok: false, msg: `"${file.name}" has ${pgs(pages)} and is ${fmtSize(file.size)} (about ${kbPerPage} KB per page). The limit is ${PDF_KB_PER_PAGE} KB per page — maximum ${fmtSize(maxBytes)} for ${pgs(pages)}. Please compress the PDF (scan at a lower quality or use "Reduce file size") and upload again.` };
+  }
+  return { file, ok: true, msg: `${file.name} — ${pgs(pages)}, ${fmtSize(file.size)} (${kbPerPage} KB per page)` };
+}
+
+// online tool the user can open to make a PDF smaller (change in js/config.js → COMPRESS_PDF_URL)
+const COMPRESS_PDF_URL = typeof CFG.COMPRESS_PDF_URL === "string" && /^https:\/\//i.test(CFG.COMPRESS_PDF_URL)
+  ? CFG.COMPRESS_PDF_URL : "https://bigpdf.11zon.com/en/compress-pdf/compress-pdf-to-200kb.php";
+const compressLink = (cls = "") =>
+  `<a class="compress-link ${cls}" href="${esc(COMPRESS_PDF_URL)}" target="_blank" rel="noopener noreferrer">🗜 Compress PDF online — open tool (नई टैब में खुलेगा)</a>`;
+
+function renderFileMsg(msgEl, results) {
+  const anyBad = results.some((r) => !r.ok);
+  msgEl.innerHTML = results.map((r) => `<div class="${r.ok ? "good" : "bad"}">${r.ok ? "✔" : "⛔"} ${esc(r.msg)}</div>`).join("") +
+    (anyBad
+      ? `<div class="bad"><b>Files that are too big were removed. Please choose a smaller PDF.</b><div class="compress-help">Need to reduce the size? Compress your PDF online, then upload the smaller file here again.<br/>${compressLink("btn-like")}</div></div>`
+      : "");
+}
+
+// checks files the moment they are chosen, shows the message under the upload box and drops the rejected files
+function attachFileCheck(input, msgEl) {
+  let seq = 0;
+  input.addEventListener("change", async () => {
+    const my = ++seq;
+    const files = [...input.files];
+    msgEl.innerHTML = "";
+    if (!files.length) return;
+    msgEl.innerHTML = `<div class="muted">Checking files…</div>`;
+    const results = await Promise.all(files.map(checkUploadFile));
+    if (my !== seq) return;
+    if (results.some((r) => !r.ok)) {
+      try {
+        const dt = new DataTransfer();
+        results.filter((r) => r.ok).forEach((r) => dt.items.add(r.file));
+        input.files = dt.files;
+      } catch (_) { input.value = ""; }
+    }
+    renderFileMsg(msgEl, results);
+  });
+}
+
+// last check right before saving; returns "" when everything is fine
+async function checkFilesBeforeSave(files, msgEl) {
+  if (!files.length) return "";
+  const results = await Promise.all(files.map(checkUploadFile));
+  if (results.every((r) => r.ok)) return "";
+  renderFileMsg(msgEl, results);
+  return results.find((r) => !r.ok).msg;
 }
 
 async function saveFile(caseId, file, onProgress) {
@@ -873,6 +1000,7 @@ function openCaseModal(c = null) {
   form.reset();
   $("caseError").textContent = "";
   $("fileInput").value = "";
+  $("fileMsg").innerHTML = "";
   $("uploadProgress").classList.add("hidden");
   $("uploadBar").style.width = "0";
   $("uploadLabel").textContent = "";
@@ -891,8 +1019,21 @@ function openCaseModal(c = null) {
   toggleDisposal();
   renderExistingDocs();
   $("caseModal").classList.remove("hidden");
+  formSnap = formSnapshot();
 }
 function closeCaseModal() { $("caseModal").classList.add("hidden"); editing = null; }
+
+// warn before throwing away typed-in data (Cancel, ✕ or Esc)
+let formSnap = "";
+function formSnapshot() {
+  return JSON.stringify([FIELDS.map((f) => (form[f] ? form[f].value : "")), form.manualCaseNo.value,
+    $("fileInput").files.length, keptDocs.length]);
+}
+function requestCloseCaseModal() {
+  if ($("saveCase").disabled) return;                       // a save is in progress
+  if (formSnapshot() !== formSnap && !confirm("You have unsaved changes. Close without saving?")) return;
+  closeCaseModal();
+}
 
 function renderExistingDocs() {
   $("existingDocs").innerHTML = keptDocs.map((d, i) => `
@@ -910,8 +1051,8 @@ $("existingDocs").addEventListener("click", (e) => {
 
 $("addBtn").onclick = () => openCaseModal(null);
 $("fabAdd").onclick = () => openCaseModal(null);
-$("closeCaseModal").onclick = closeCaseModal;
-$("cancelCase").onclick = closeCaseModal;
+$("closeCaseModal").onclick = requestCloseCaseModal;
+$("cancelCase").onclick = requestCloseCaseModal;
 
 async function createCaseWithNumber(uid, data, manualNumber = "") {
   const year = new Date().getFullYear();
@@ -943,8 +1084,8 @@ form.addEventListener("submit", async (e) => {
   e.preventDefault();
   $("caseError").textContent = "";
   const files = [...$("fileInput").files];
-  const tooBig = files.find((f) => f.size > MAX_FILE);
-  if (tooBig) { $("caseError").textContent = `"${tooBig.name}" is larger than 5 MB. Please compress or split it.`; return; }
+  const fileProblem = await checkFilesBeforeSave(files, $("fileMsg"));
+  if (fileProblem) { $("caseError").textContent = fileProblem; return; }
 
   const data = {};
   FIELDS.forEach((f) => { data[f] = (form[f].value || "").trim(); });
@@ -1098,6 +1239,7 @@ function openDisposeModal(c) {
   $("disposeNature").value = "";
   $("disposeNote").value = "";
   $("disposeFile").value = "";
+  $("disposeFileMsg").innerHTML = "";
   $("disposeProgress").classList.add("hidden");
   $("disposeBar").style.width = "0";
   $("disposeUploadLabel").textContent = "";
@@ -1113,8 +1255,8 @@ $("saveDispose").onclick = async () => {
   if (!date) { $("disposeError").textContent = "Please choose the disposal date."; return; }
   const c = disposeCase;
   const files = [...$("disposeFile").files];            // optional: copy of the order
-  const tooBig = files.find((f) => f.size > MAX_FILE);
-  if (tooBig) { $("disposeError").textContent = `"${tooBig.name}" is larger than 5 MB. Please compress or split it.`; return; }
+  const fileProblem = await checkFilesBeforeSave(files, $("disposeFileMsg"));
+  if (fileProblem) { $("disposeError").textContent = fileProblem; return; }
   $("disposeError").textContent = "";
   $("saveDispose").disabled = true;
   $("saveDispose").textContent = "Saving…";
@@ -1603,6 +1745,9 @@ $("themeBtn").onclick = () => {
   refreshViews();
 };
 
+attachFileCheck($("fileInput"), $("fileMsg"));
+attachFileCheck($("disposeFile"), $("disposeFileMsg"));
+
 /* =====================================================================
    disposal list – every disposed case, grouped by case type
    ===================================================================== */
@@ -1898,7 +2043,7 @@ $("adminList").addEventListener("click", (e) => {
    ===================================================================== */
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
-  if (!$("caseModal").classList.contains("hidden")) closeCaseModal();
+  if (!$("caseModal").classList.contains("hidden")) requestCloseCaseModal();
   if (!$("reportModal").classList.contains("hidden")) closeReport();
   if (!$("dateModal").classList.contains("hidden")) closeDateModal();
   if (!$("disposeModal").classList.contains("hidden")) closeDisposeModal();
