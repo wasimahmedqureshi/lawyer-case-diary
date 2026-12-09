@@ -878,6 +878,7 @@ function openCaseModal(c = null) {
   $("uploadLabel").textContent = "";
   $("caseModalTitle").textContent = c ? "Edit case" : "New case";
   $("caseNoPreview").textContent = c ? c.caseNumber : "Will be generated automatically on save";
+  $("manualNoWrap").classList.toggle("hidden", !!c);      // the number of a saved case cannot be changed
   keptDocs = c ? [...(c.documents || [])] : [];
   if (c) {
     FIELDS.forEach((f) => { if (form[f]) form[f].value = c[f] ?? ""; });
@@ -912,10 +913,17 @@ $("fabAdd").onclick = () => openCaseModal(null);
 $("closeCaseModal").onclick = closeCaseModal;
 $("cancelCase").onclick = closeCaseModal;
 
-async function createCaseWithNumber(uid, data) {
+async function createCaseWithNumber(uid, data, manualNumber = "") {
   const year = new Date().getFullYear();
   const counterRef = doc(db, "counters", uid);
   const caseRef = doc(collection(db, "cases"));
+  if (manualNumber) {                       // user typed the case number: use it, auto counter stays untouched
+    await setDoc(caseRef, {
+      ...data, advocateId: uid, caseNumber: manualNumber, manualNumber: true,
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp()
+    });
+    return { id: caseRef.id, caseNumber: manualNumber };
+  }
   const caseNumber = await runTransaction(db, async (tx) => {
     const snap = await tx.get(counterRef);
     const last = snap.exists() ? (snap.data()[`y${year}`] || 0) : 0;
@@ -948,6 +956,15 @@ form.addEventListener("submit", async (e) => {
     $("caseError").textContent = "Please enter the disposal date."; return;
   }
 
+  // optional manual case number (new cases only)
+  const normNo = (s) => String(s || "").replace(/\s+/g, " ").trim().toLowerCase();
+  const manualNo = editing ? "" : String(form.manualCaseNo.value || "").replace(/\s+/g, " ").trim();
+  if (manualNo && cases.some((x) => normNo(x.caseNumber) === normNo(manualNo))) {
+    $("caseError").textContent = `Case number "${manualNo}" already exists. Please enter a different number or leave it empty for auto number.`;
+    form.manualCaseNo.focus();
+    return;
+  }
+
   $("saveCase").disabled = true;
   $("saveCase").textContent = "Saving…";
   try {
@@ -961,7 +978,7 @@ form.addEventListener("submit", async (e) => {
       await withTimeout(updateDoc(doc(db, "cases", caseId), { ...data, documents: keptDocs, updatedAt: serverTimestamp() }),
         20000, "Saving timed out. Check your internet connection.");
     } else {
-      const created = await withTimeout(createCaseWithNumber(uid, { ...data, documents: [] }),
+      const created = await withTimeout(createCaseWithNumber(uid, { ...data, documents: [] }, manualNo),
         20000, "Saving timed out. Check your internet connection and Firestore rules.");
       caseId = created.id;
       savedNumber = created.caseNumber;
