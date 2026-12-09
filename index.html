@@ -187,6 +187,23 @@
             </select>
           </section>
 
+          <section class="filters" aria-label="Court and hearing date filters">
+            <div class="f-item">
+              <label class="f-label" for="courtFilter">🏛 Court name</label>
+              <select id="courtFilter"><option value="all">All courts</option></select>
+            </div>
+            <div class="f-item">
+              <label class="f-label" for="hearingFilter">📅 Hearing date</label>
+              <div class="f-date">
+                <input id="hearingFilter" type="date" />
+                <button id="hfToday" class="btn sm" type="button">Today</button>
+                <button id="hfTomorrow" class="btn sm" type="button">Tomorrow</button>
+              </div>
+            </div>
+            <button id="clearFilters" class="btn sm hidden" type="button">✕ Clear filters</button>
+          </section>
+          <p id="filterSummary" class="muted small filter-summary" aria-live="polite"></p>
+
           <section id="caseList" class="case-list"></section>
           <div id="emptyMsg" class="empty hidden">
             <div class="empty-ic">🗂</div>
@@ -260,7 +277,8 @@
             <input name="section" type="text" required placeholder="e.g. Sec. 75 / 250" />
           </label>
           <label>Court name *
-            <input name="courtName" type="text" required placeholder="e.g. Assistant Collector (Fast Track), Niwai" />
+            <input name="courtName" type="text" list="courtNames" autocomplete="off" required placeholder="e.g. Assistant Collector (Fast Track), Niwai" />
+            <datalist id="courtNames"></datalist>
           </label>
         </div>
 
