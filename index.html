@@ -59,12 +59,16 @@
             <input id="authEmail" type="email" required autocomplete="email" placeholder="you@example.com" />
           </label>
           <label>Password
-            <input id="authPassword" type="password" required minlength="6" autocomplete="current-password" placeholder="At least 6 characters" />
+            <span class="pw-wrap">
+              <input id="authPassword" type="password" required minlength="6" autocomplete="current-password" placeholder="Your password" />
+              <button id="pwToggle" class="pw-toggle" type="button" aria-label="Show password" title="Show / hide password">👁</button>
+            </span>
           </label>
           <button id="authSubmit" class="btn primary block lg" type="submit">Login</button>
           <button id="forgotBtn" class="link-btn" type="button">Forgot password?</button>
-          <p id="authError" class="error"></p>
+          <p id="authError" class="error" role="alert"></p>
         </form>
+        <p class="secure-note">🔒 Your cases are private to your account. You are logged out automatically after a period of inactivity.</p>
       </div>
     </div>
   </section>
@@ -314,9 +318,11 @@
 
         <h3>Documents</h3>
         <div id="existingDocs" class="doc-list"></div>
-        <label>Attach documents <span class="opt">(PDF, images, Word · max 5 MB each)</span>
+        <label>Attach documents <span class="opt">(PDF, images, Word)</span>
           <input id="fileInput" type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.txt" />
         </label>
+        <p class="limit-note">📏 <b>PDF limit: 100 KB per page</b> (प्रति पृष्ठ 100 KB) — e.g. a 5-page PDF can be up to 500 KB. Other files: max 5 MB each. PDF bahut badi ho to <a class="compress-link" href="https://bigpdf.11zon.com/en/compress-pdf/compress-pdf-to-200kb.php" target="_blank" rel="noopener noreferrer">🗜 Compress PDF online</a> se chhoti kar lein.</p>
+        <div id="fileMsg" class="file-msg" role="status" aria-live="polite"></div>
         <div id="uploadProgress" class="progress hidden"><div id="uploadBar"></div></div>
         <p id="uploadLabel" class="muted small"></p>
 
@@ -426,9 +432,11 @@
       <label>Remarks <span class="opt">(optional)</span>
         <textarea id="disposeNote" rows="2" placeholder="e.g. Order dated … passed, copy received"></textarea>
       </label>
-      <label>Attach order copy <span class="opt">(optional · PDF / image / Word · max 5 MB each)</span>
+      <label>Attach order copy <span class="opt">(optional · PDF / image / Word)</span>
         <input id="disposeFile" type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" />
       </label>
+      <p class="limit-note">📏 <b>PDF limit: 100 KB per page</b> (प्रति पृष्ठ 100 KB) — e.g. a 3-page order can be up to 300 KB. Other files: max 5 MB each. PDF bahut badi ho to <a class="compress-link" href="https://bigpdf.11zon.com/en/compress-pdf/compress-pdf-to-200kb.php" target="_blank" rel="noopener noreferrer">🗜 Compress PDF online</a> se chhoti kar lein.</p>
+      <div id="disposeFileMsg" class="file-msg" role="status" aria-live="polite"></div>
       <div id="disposeProgress" class="progress hidden"><div id="disposeBar"></div></div>
       <p id="disposeUploadLabel" class="muted small"></p>
       <p id="disposeError" class="error"></p>
