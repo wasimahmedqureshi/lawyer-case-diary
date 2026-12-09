@@ -607,10 +607,35 @@ function upItem(c, today, cls = "") {
   </div>`;
 }
 
+/* ---------- court filter (drop-down built from the user's own cases) ---------- */
+const courtKey = (s) => String(s || "").replace(/\s+/g, " ").trim().toLowerCase();
+function refreshCourtOptions() {
+  const sel = $("courtFilter");
+  const map = new Map();                       // key -> { label, n }
+  cases.forEach((c) => {
+    const label = String(c.courtName || "").replace(/\s+/g, " ").trim();
+    if (!label) return;
+    const k = courtKey(label);
+    if (!map.has(k)) map.set(k, { label, n: 0 });
+    map.get(k).n++;
+  });
+  const list = [...map.entries()].sort((a, b) => a[1].label.localeCompare(b[1].label));
+  const cur = sel.value;
+  sel.innerHTML = `<option value="all">All courts (${cases.length})</option>` +
+    list.map(([k, v]) => `<option value="${esc(k)}" data-label="${esc(v.label)}">${esc(v.label)} (${v.n})</option>`).join("");
+  sel.value = map.has(cur) ? cur : "all";
+  // court names used before are suggested in the case form, so the same court is always spelled the same way
+  $("courtNames").innerHTML = list.map(([, v]) => `<option value="${esc(v.label)}"></option>`).join("");
+}
+
 function render() {
+  refreshCourtOptions();
   const term = $("searchInput").value.trim().toLowerCase();
   const status = $("statusFilter").value;
   const catFilter = $("categoryFilter").value;
+  const courtSel = $("courtFilter").value;
+  const hDate = $("hearingFilter").value;
+  const anyFilter = !!(term || status !== "all" || catFilter !== "all" || courtSel !== "all" || hDate);
   const today = todayISO();
   const weekEnd = addDaysISO(today, 7);
   const pending = cases.filter((c) => c.status !== "Disposed");
@@ -635,6 +660,8 @@ function render() {
   const filtered = cases.filter((c) => {
     if (status !== "all" && (c.status || "Pending") !== status) return false;
     if (catFilter !== "all" && catOf(c) !== catFilter) return false;
+    if (courtSel !== "all" && courtKey(c.courtName) !== courtSel) return false;
+    if (hDate && !(c.status !== "Disposed" && c.nextHearing === hDate)) return false;   // pending cases whose next hearing is that day
     if (!term) return true;
     const hay = [c.caseNumber, c.appellant, c.respondent, c.clientName, c.section, c.caseType, c.courtName,
       c.division, c.district, c.tehsil, c.village, c.khasra, c.notes, c.clientPhone,
@@ -642,6 +669,16 @@ function render() {
     return hay.includes(term);
   });
 
+  // result summary + clear button + empty-state text
+  const bits = [];
+  if (courtSel !== "all") bits.push(`Court: ${$("courtFilter").selectedOptions[0].dataset.label}`);
+  if (hDate) bits.push(`Hearing date: ${fmtDate(hDate)}`);
+  $("filterSummary").textContent = cases.length
+    ? `Showing ${filtered.length} of ${cases.length} case${cases.length === 1 ? "" : "s"}${bits.length ? " · " + bits.join(" · ") : ""}`
+    : "";
+  $("clearFilters").classList.toggle("hidden", !anyFilter);
+  $("emptyMsg").querySelector("h3").textContent = anyFilter ? "No cases match these filters" : "No cases found";
+  $("emptyMsg").querySelector("p").textContent = anyFilter ? "Try another court or date, or press “Clear filters”." : "Click “New case” to add your first case.";
   $("emptyMsg").classList.toggle("hidden", filtered.length > 0);
   $("caseList").innerHTML = filtered.map((c) => {
     const disposed = c.status === "Disposed";
@@ -691,6 +728,16 @@ function render() {
 $("searchInput").addEventListener("input", render);
 $("statusFilter").addEventListener("change", render);
 $("categoryFilter").addEventListener("change", render);
+$("courtFilter").addEventListener("change", render);
+$("hearingFilter").addEventListener("input", render);
+$("hearingFilter").addEventListener("change", render);
+$("hfToday").onclick = () => { $("hearingFilter").value = todayISO(); render(); };
+$("hfTomorrow").onclick = () => { $("hearingFilter").value = addDaysISO(todayISO(), 1); render(); };
+$("clearFilters").onclick = () => {
+  $("searchInput").value = ""; $("statusFilter").value = "all"; $("categoryFilter").value = "all";
+  $("courtFilter").value = "all"; $("hearingFilter").value = "";
+  render();
+};
 
 function onListClick(e) {
   const edit = e.target.closest("[data-edit]");
@@ -1014,6 +1061,7 @@ function openCaseModal(c = null) {
   } else {
     form.status.value = "Pending";
     form.category.value = $("categoryFilter").value !== "all" ? $("categoryFilter").value : "Criminal";
+    if ($("courtFilter").value !== "all") form.courtName.value = $("courtFilter").selectedOptions[0].dataset.label || "";   // court already chosen in the filter
   }
   applyCategory(false);
   toggleDisposal();
