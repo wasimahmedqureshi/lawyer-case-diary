@@ -481,6 +481,44 @@ a.btn { text-decoration: none; display: inline-block; }
 [data-theme="dark"] .btn.ok:hover { background: #113626; }
 [data-theme="dark"] .disp-line { background: #0f2b21; border-color: #1d5a3d; color: #7be6ae; }
 
+/* ---------- v7: safety + usability polish ---------- */
+.pw-wrap { position: relative; display: block; margin-top: 6px; }
+.pw-wrap input { margin-top: 0; padding-right: 46px; }
+.pw-toggle { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); border: none; background: transparent; cursor: pointer; font-size: 1.05rem; padding: 6px 8px; border-radius: 8px; line-height: 1; }
+.pw-toggle:hover { background: rgba(15,39,66,.08); }
+#manualNoWrap { margin-top: 12px; }
+.limit-note { margin: -6px 0 6px; font-size: .8rem; color: var(--muted); line-height: 1.45; }
+.limit-note b { color: var(--ink); }
+.file-msg { font-size: .84rem; line-height: 1.45; display: grid; gap: 4px; margin-bottom: 8px; }
+.file-msg:empty { display: none; }
+.compress-link { color: var(--blue); font-weight: 700; text-decoration: underline; }
+.compress-help { margin-top: 6px; color: var(--text); font-size: .82rem; }
+.compress-link.btn-like { display: inline-block; margin-top: 6px; padding: 7px 12px; border-radius: 10px; background: var(--navy-2); color: #fff; text-decoration: none; font-size: .84rem; }
+.compress-link.btn-like:hover { background: var(--navy); }
+[data-theme="dark"] .compress-link { color: #9cc3ff; }
+[data-theme="dark"] .compress-help { color: var(--text); }
+[data-theme="dark"] .compress-link.btn-like { background: #2a62ad; color: #fff; }
+.file-msg .good { color: var(--ok); }
+.file-msg .bad { color: var(--danger); background: #fdeceb; border: 1px solid #efc7c2; border-radius: 8px; padding: 6px 10px; }
+[data-theme="dark"] .file-msg .bad { background: #3d1f23; border-color: #5b2b2b; color: #ff9a90; }
+#manualNoWrap { margin-top: 12px; }
+.secure-note { margin: 16px 0 0; font-size: .78rem; color: var(--muted); text-align: center; line-height: 1.5; }
+
+/* Save / Cancel stay visible while scrolling a long form (important on phones) */
+#caseForm .modal-actions { position: sticky; bottom: 0; z-index: 5; margin: 16px -24px -24px; padding: 12px 24px; background: var(--card); border-top: 1px solid var(--line); border-radius: 0 0 18px 18px; }
+@media (max-width: 640px) { #caseForm .modal-actions { margin: 16px -16px -18px; padding: 10px 16px; } }
+
+/* clear keyboard focus */
+.btn:focus-visible, .vtab:focus-visible, .icon-btn:focus-visible, .mini-btn:focus-visible, .doc-chip:focus-visible,
+.pill:focus-visible, .cal-cell:focus-visible, .pw-toggle:focus-visible, .link-btn:focus-visible, .tab:focus-visible {
+  outline: 3px solid rgba(212,165,58,.6); outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .live.on i { animation: none; }
+  .btn, .doc-chip, .mini-btn, .cal-cell, .hbar .fill, .progress div { transition: none; }
+}
+@media print { .toast, .fab, .topbar { display: none !important; } }
+
 /* ---------- v6: disposal list ---------- */
 .dl-group { margin-top: 18px; }
 .dl-title { margin: 0 0 8px !important; padding: 0 !important; border: none !important; font-size: 1rem !important; text-transform: none !important; letter-spacing: 0 !important; color: var(--ink) !important; display: flex; align-items: center; gap: 8px; }
