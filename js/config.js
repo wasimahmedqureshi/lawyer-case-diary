@@ -4,6 +4,20 @@
 
 export const TRIAL_DAYS = 180;  // free trial length = 6 months (also set in firestore.rules → hasAccess())
 
+// Safety: log the user out automatically after this many minutes without any activity.
+// Useful on shared / office computers. Set to 0 to switch it off.
+export const INACTIVITY_MINUTES = 30;
+
+// Upload rule: a PDF may be at most this many KB for EVERY page (e.g. 5 pages = up to 500 KB).
+export const PDF_MAX_KB_PER_PAGE = 100;
+
+// Link shown to users whose PDF is too big (opens in a new tab). Must start with https://
+export const COMPRESS_PDF_URL = "https://bigpdf.11zon.com/en/compress-pdf/compress-pdf-to-200kb.php";
+
+// Payment switch: false = payment / UPI / checkout is OFF (plans show "Coming soon").
+// Set to true (and fill in PAYMENT below) when you are ready to accept payments.
+export const PAYMENTS_ENABLED = false;
+
 // Features shown on every plan card
 export const FEATURES = [
   "Unlimited cases & clients",
