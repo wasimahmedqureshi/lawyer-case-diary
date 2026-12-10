@@ -598,7 +598,7 @@ function dayLabel(iso, today) {
 function upItem(c, today, cls = "") {
   const [, m, d] = c.nextHearing.split("-");
   const mon = new Date(c.nextHearing + "T00:00:00").toLocaleDateString("en-IN", { month: "short" });
-  return `<div class="up-item" data-edit="${esc(c.id)}">
+  return `<div class="up-item" data-detail="${esc(c.id)}" role="button" tabindex="0" title="Open case details">
     <div class="up-date ${cls}"><b>${esc(d)}</b><span>${esc(mon)}</span></div>
     <div>
       <div class="up-title">${esc(c.appellant)} vs ${esc(c.respondent)}</div>
@@ -627,6 +627,8 @@ function refreshCourtOptions() {
   // court names used before are suggested in the case form, so the same court is always spelled the same way
   $("courtNames").innerHTML = list.map(([, v]) => `<option value="${esc(v.label)}"></option>`).join("");
 }
+
+let lastFiltered = [];                          // cases currently shown in the dashboard list
 
 function render() {
   refreshCourtOptions();
@@ -680,6 +682,7 @@ function render() {
   $("emptyMsg").querySelector("h3").textContent = anyFilter ? "No cases match these filters" : "No cases found";
   $("emptyMsg").querySelector("p").textContent = anyFilter ? "Try another court or date, or press “Clear filters”." : "Click “New case” to add your first case.";
   $("emptyMsg").classList.toggle("hidden", filtered.length > 0);
+  lastFiltered = filtered;                       // the list on screen = what "Print / Excel" exports
   $("caseList").innerHTML = filtered.map((c) => {
     const disposed = c.status === "Disposed";
     const isToday = !disposed && c.nextHearing === today;
@@ -694,7 +697,7 @@ function render() {
     else if (c.nextHearing) badge = `<span class="badge">Next: ${esc(fmtDate(c.nextHearing))}</span>`;
     else badge = `<span class="badge">No hearing date</span>`;
     return `
-    <article class="case-card ${disposed ? "disposed" : ""} ${isToday ? "today" : ""} ${late ? "late" : ""}">
+    <article class="case-card ${disposed ? "disposed" : ""} ${isToday ? "today" : ""} ${late ? "late" : ""}" data-detail="${esc(c.id)}" title="Click to open case details">
       <div class="case-head"><span class="case-no">${esc(c.caseNumber)} <span class="cat-badge cat-${esc(catOf(c))}">${esc(CATEGORY_LABEL[catOf(c)] || catOf(c))}</span></span>${badge}</div>
       <div class="parties"><b>${esc(c.appellant)}</b><span class="vs">vs</span><b>${esc(c.respondent)}</b></div>
       <div class="meta">
@@ -711,6 +714,7 @@ function render() {
         c.hearingHistory.slice(-5).map((h) => esc(fmtDate(h.date)) + (h.note ? ` (${esc(h.note)})` : "")).join(" · ")}</p>` : ""}
       ${miniRow(c)}
       <div class="case-actions">
+        <button class="btn sm primary" data-detail="${esc(c.id)}" type="button">👁 View details</button>
         ${disposed ? "" : `<button class="btn sm gold" data-next="${esc(c.id)}" type="button">📅 Next date</button>`}
         ${disposed
           ? `<button class="btn sm" data-reopen="${esc(c.id)}" type="button">↩ Reopen</button>`
@@ -752,12 +756,134 @@ function onListClick(e) {
   if (reo) { reopenCase(cases.find((c) => c.id === reo.dataset.reopen)); return; }
   if (open) { openPreview(open.dataset.open, open.dataset.file); return; }
   if (nxt) { openDateModal(cases.find((c) => c.id === nxt.dataset.next)); return; }
-  if (edit) openCaseModal(cases.find((c) => c.id === edit.dataset.edit));
-  if (del) deleteCase(cases.find((c) => c.id === del.dataset.del));
+  if (edit) { openCaseModal(cases.find((c) => c.id === edit.dataset.edit)); return; }
+  if (del) { deleteCase(cases.find((c) => c.id === del.dataset.del)); return; }
+  // click on the case itself (card / upcoming item / calendar entry) → open its details
+  const dv = e.target.closest("[data-detail]");
+  if (dv) {
+    const inner = e.target.closest("a, button");
+    if (!inner || inner === dv) openView(dv.dataset.detail);
+  }
+}
+function onListKey(e) {                          // Enter / Space on a focused upcoming-hearing item
+  if ((e.key === "Enter" || e.key === " ") && e.target.matches?.("[data-detail][tabindex]")) {
+    e.preventDefault();
+    openView(e.target.dataset.detail);
+  }
 }
 $("caseList").addEventListener("click", onListClick);
 $("upcomingList").addEventListener("click", onListClick);
 $("overdueList").addEventListener("click", onListClick);
+$("upcomingList").addEventListener("keydown", onListKey);
+$("overdueList").addEventListener("keydown", onListKey);
+
+/* =====================================================================
+   case details – opens when a case is clicked anywhere on the dashboard
+   ===================================================================== */
+let viewId = null;
+const vrow = (label, html) => `<div class="vd-row"><span>${esc(label)}</span><b>${html || "—"}</b></div>`;
+const vtxt = (label, v) => vrow(label, v ? esc(v) : "");
+const tsDate = (t) => { try { const d = t && t.toDate ? t.toDate() : (t instanceof Date ? t : null); return d ? fmtDateObj(d) : "—"; } catch (_) { return "—"; } };
+
+function renderView() {
+  const c = cases.find((x) => x.id === viewId);
+  if (!c) { closeViewModal(); return; }
+  const today = todayISO();
+  const disposed = c.status === "Disposed";
+  const late = !disposed && c.nextHearing && c.nextHearing < today;
+  const cat = catOf(c);
+
+  $("viewTitle").innerHTML = `${esc(c.caseNumber)} <span class="cat-badge cat-${esc(cat)}">${esc(CATEGORY_LABEL[cat] || cat)}</span>`;
+
+  let statusBadge;
+  if (disposed) statusBadge = `<span class="badge ok">Disposed${c.disposalDate ? " · " + esc(fmtDate(c.disposalDate)) : ""}</span>`;
+  else if (c.nextHearing === today) statusBadge = `<span class="badge warn">Hearing TODAY</span>`;
+  else if (late) statusBadge = `<span class="badge late">Date passed · ${esc(fmtDate(c.nextHearing))}</span>`;
+  else if (c.nextHearing) statusBadge = `<span class="badge">Next hearing · ${esc(fmtDate(c.nextHearing))} (${esc(dayLabel(c.nextHearing, today))})</span>`;
+  else statusBadge = `<span class="badge">No hearing date</span>`;
+
+  const ph = phoneDigits(c.clientPhone);
+  const phoneHtml = c.clientPhone ? (ph ? `<a href="tel:+${esc(ph)}">${esc(c.clientPhone)}</a>` : esc(c.clientPhone)) : "";
+  const total = Number(c.totalFee) || 0;
+  const docs = (c.documents || []).map((d) => d.url
+    ? `<a class="doc-chip ${d.kind === "order" ? "order" : ""}" href="${esc(safeHref(d.url))}" target="_blank" rel="noopener noreferrer">${d.kind === "order" ? "📜 Order: " : "📎 "}${esc(d.name)}</a>`
+    : `<button class="doc-chip ${d.kind === "order" ? "order" : ""}" type="button" data-open="${esc(c.id)}" data-file="${esc(d.id)}">${d.kind === "order" ? "📜 Order: " : "📎 "}${esc(d.name)}</button>`).join("");
+  const hist = [...(c.hearingHistory || [])].sort((a, b) => String(b.date).localeCompare(String(a.date)));
+
+  $("viewBody").innerHTML = `
+    <div class="vd-status">${statusBadge}</div>
+
+    <div class="vd-sec"><h4>Parties</h4><div class="vd-grid">
+      ${vtxt("Appellant / Petitioner", c.appellant)}
+      ${vtxt("Respondent / Opposite party", c.respondent)}
+      ${vtxt("Client", c.clientName)}
+      ${vrow("Client mobile", phoneHtml)}
+    </div></div>
+
+    <div class="vd-sec"><h4>Case details</h4><div class="vd-grid">
+      ${vtxt("Case type", c.caseType)}
+      ${vtxt("Legal section", c.section)}
+      ${vtxt("Court", c.courtName)}
+      ${vtxt("Category", CATEGORY_LABEL[cat] || cat)}
+    </div></div>
+
+    <div class="vd-sec"><h4>Location</h4><div class="vd-grid">
+      ${vtxt("Division", c.division)}
+      ${vtxt("District", c.district)}
+      ${vtxt("Tehsil", c.tehsil)}
+      ${vtxt("Village", c.village)}
+      ${vtxt("Khasra number", c.khasra)}
+    </div></div>
+
+    <div class="vd-sec"><h4>Hearing &amp; status</h4><div class="vd-grid">
+      ${vtxt("Status", disposed ? "Disposed" : "Pending")}
+      ${disposed ? vtxt("Disposal date", c.disposalDate ? fmtDate(c.disposalDate) : "") : vtxt("Next hearing date", c.nextHearing ? `${fmtDate(c.nextHearing)} (${dayLabel(c.nextHearing, today)})` : "")}
+      ${disposed ? vtxt("Disposal result", c.disposalNature) : ""}
+      ${disposed ? vtxt("Disposal remarks", c.disposalNote) : ""}
+    </div></div>
+
+    ${c.notes ? `<div class="vd-sec"><h4>Notes / purpose of hearing</h4><p class="vd-notes">${esc(c.notes)}</p></div>` : ""}
+
+    ${total > 0 ? `<div class="vd-sec"><h4>Fees</h4><div class="vd-grid">
+      ${vtxt("Total fee", money(total))}
+      ${vtxt("Received", money(Number(c.feeReceived) || 0))}
+      ${vtxt("Balance", money(feeBalance(c)))}
+    </div></div>` : ""}
+
+    ${hist.length ? `<div class="vd-sec"><h4>Previous hearing dates (${hist.length})</h4>
+      <ul class="vd-hist">${hist.map((h) => `<li><b>${esc(fmtDate(h.date))}</b>${h.note ? ` — ${esc(h.note)}` : ""}</li>`).join("")}</ul></div>` : ""}
+
+    <div class="vd-sec"><h4>Documents (${(c.documents || []).length})</h4>
+      ${docs ? `<div class="chip-row">${docs}</div>` : `<p class="muted small">No documents attached.</p>`}</div>
+
+    <p class="muted small vd-meta">Added on ${esc(tsDate(c.createdAt))} · Last updated ${esc(tsDate(c.updatedAt))}</p>`;
+
+  $("viewActions").innerHTML = `
+    ${disposed ? "" : `<button class="btn gold" type="button" data-next="${esc(c.id)}">📅 Next date</button>`}
+    ${disposed
+      ? `<button class="btn" type="button" data-reopen="${esc(c.id)}">↩ Reopen</button>`
+      : `<button class="btn ok" type="button" data-dispose="${esc(c.id)}">✔ Dispose</button>`}
+    <button class="btn" type="button" data-edit="${esc(c.id)}">✏️ Edit</button>
+    <button class="btn" type="button" data-share="${esc(c.id)}">${ph ? "💬 WhatsApp client" : "📤 Share"}</button>
+    <button class="btn primary" type="button" id="viewClose">Close</button>`;
+}
+function openView(id) {
+  if (!cases.some((c) => c.id === id)) return;
+  viewId = id;
+  renderView();
+  $("viewModal").classList.remove("hidden");
+  $("viewModal").scrollTop = 0;
+}
+function closeViewModal() { $("viewModal").classList.add("hidden"); viewId = null; }
+$("closeViewModal").onclick = closeViewModal;
+$("viewBody").addEventListener("click", onListClick);          // document chips open the preview
+$("viewActions").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (b.id === "viewClose") { closeViewModal(); return; }
+  if (b.dataset.edit) closeViewModal();                         // the edit form replaces the details window
+  onListClick(e);
+});
 
 /* =====================================================================
    documents (stored inside Firestore as small chunks – no Storage needed)
@@ -1581,6 +1707,7 @@ function setView(v) {
   refreshViews();
 }
 function refreshViews() {
+  if (!$("viewModal").classList.contains("hidden")) renderView();                // keep an open case-details window up to date
   if (!$("disposalModal").classList.contains("hidden")) renderDisposalList();   // keep the open disposal list up to date
   if (currentView === "calendar") renderCalendar();
   if (currentView === "insights") renderInsights();
@@ -1638,7 +1765,7 @@ function renderCalendar() {
         <h3 class="panel-title">${esc(fmtLongDate(calSel))}</h3>
         <p class="muted small" style="margin:-4px 0 6px">${dayList.length ? `${dayList.length} hearing${dayList.length > 1 ? "s" : ""}` : "No hearings on this day."}</p>
         ${dayList.map((c) => `
-          <div class="day-case">
+          <div class="day-case" data-detail="${esc(c.id)}" title="Click to open case details">
             <div class="t">${esc(c.appellant)} vs ${esc(c.respondent)}</div>
             <div class="s">${esc(c.caseNumber)} · ${esc(c.courtName)}</div>
             <div class="mini-row">
@@ -1775,6 +1902,123 @@ $("exportBtn").onclick = () => {
   const csv = "﻿" + [head, ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n");
   triggerDownload(new Blob([csv], { type: "text/csv;charset=utf-8" }), `Case-Diary_${todayISO()}.csv`);
   toast(`✔ Exported ${cases.length} cases (opens in Excel)`);
+};
+
+/* ---------- print / Excel of the list that is on screen (date, court, category … filters) ---------- */
+function listFilterBits() {
+  const bits = [];
+  const hDate = $("hearingFilter").value;
+  if (hDate) bits.push(`Hearing date: ${fmtDate(hDate)}`);
+  if ($("courtFilter").value !== "all") bits.push(`Court: ${$("courtFilter").selectedOptions[0].dataset.label}`);
+  if ($("categoryFilter").value !== "all") bits.push(`Category: ${$("categoryFilter").value}`);
+  if ($("statusFilter").value !== "all") bits.push(`Status: ${$("statusFilter").value}`);
+  const term = $("searchInput").value.trim();
+  if (term) bits.push(`Search: “${term}”`);
+  return bits;
+}
+// by hearing date (cases without a date last), then case number
+function listSorted() {
+  return [...lastFiltered].sort((a, b) => {
+    const da = a.nextHearing || "9999-99-99", db = b.nextHearing || "9999-99-99";
+    return da.localeCompare(db) || String(a.caseNumber).localeCompare(String(b.caseNumber));
+  });
+}
+
+$("listExcel").onclick = () => {
+  const list = listSorted();
+  if (!list.length) { toast("No cases in this list to export."); return; }
+  const head = ["S.No.", "Case No.", "Category", "Case type", "Section", "Court", "Appellant", "Respondent", "Client", "Client mobile",
+    "Next hearing", "Status", "Disposal date", "Disposal result", "Tehsil", "Village", "Khasra", "Notes / purpose"];
+  const rows = list.map((c, i) => [i + 1, c.caseNumber, catOf(c), c.caseType, c.section, c.courtName, c.appellant, c.respondent,
+    c.clientName, c.clientPhone, c.nextHearing ? fmtDate(c.nextHearing) : "", c.status || "Pending",
+    c.disposalDate ? fmtDate(c.disposalDate) : "", c.disposalNature || "", c.tehsil, c.village, c.khasra, c.notes]);
+  const csv = "﻿" + [head, ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n");
+  const h = $("hearingFilter").value;
+  triggerDownload(new Blob([csv], { type: "text/csv;charset=utf-8" }), `Case-list_${h || todayISO()}.csv`);
+  toast(`✔ Exported ${list.length} case${list.length === 1 ? "" : "s"} (opens in Excel)`);
+};
+
+// open the browser print window for a block of HTML ("Save as PDF" is one of its choices)
+function printHtmlDocument(html, fileTitle, orientation, onError) {
+  const frame = document.createElement("iframe");
+  frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;";
+  document.body.appendChild(frame);
+  const fdoc = frame.contentWindow.document;
+  fdoc.open();
+  fdoc.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(fileTitle)}</title>
+    <style>
+      @page { size: A4 ${orientation}; margin: 10mm; }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; padding: 0; background: #fff; }
+      body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      table { table-layout: fixed; width: 100%; }
+      td, th { word-wrap: break-word; overflow-wrap: anywhere; }
+      tr, thead { page-break-inside: avoid; }
+      thead { display: table-header-group; }
+    </style></head><body>${html}</body></html>`);
+  fdoc.close();
+  const oldTitle = document.title;
+  const cleanup = () => { document.title = oldTitle; setTimeout(() => frame.remove(), 500); };
+  setTimeout(() => {
+    try {
+      document.title = fileTitle;
+      frame.contentWindow.focus();
+      frame.contentWindow.onafterprint = cleanup;
+      frame.contentWindow.print();
+      toast('In the print window choose "Save as PDF" to download.', 5000);
+    } catch (err) {
+      console.error(err);
+      onError("Could not open the print window: " + (err.message || err));
+      cleanup();
+    }
+  }, 400);
+}
+
+$("listPdf").onclick = () => {
+  const list = listSorted();
+  if (!list.length) { toast("No cases in this list to print."); return; }
+  const bits = listFilterBits();
+  const th = "border:1px solid #b9c4d6;padding:4px 5px;text-align:left";
+  const td = "border:1px solid #b9c4d6;padding:4px 5px;vertical-align:top";
+  const hDate = $("hearingFilter").value;
+  const title = hDate ? `Case List — Hearing on ${fmtDate(hDate)}` : "Case List";
+  const html = `
+    <div style="font-family:'Segoe UI','Noto Sans','Noto Sans Devanagari',Arial,sans-serif;color:#111;width:100%">
+      <div style="text-align:center;border-bottom:2px solid #0f2742;padding-bottom:8px;margin-bottom:12px">
+        <div style="font-size:20px;font-weight:700;color:#0f2742">${esc(title)}</div>
+        <div style="font-size:12px;margin-top:4px">Advocate: <b>${esc(advocate.name)}</b>${advocate.enrolment ? ` &nbsp;|&nbsp; Enrolment: ${esc(advocate.enrolment)}` : ""}</div>
+        <div style="font-size:12px">${bits.length ? esc(bits.join("  |  ")) + " &nbsp;|&nbsp; " : ""}Total cases: ${list.length}</div>
+      </div>
+      <table style="width:100%;border-collapse:collapse;font-size:11px;table-layout:fixed">
+        <thead>
+          <tr style="background:#e9eef6">
+            <th style="${th};width:4%">#</th>
+            <th style="${th};width:12%">Case No.</th>
+            <th style="${th};width:25%">Appellant vs Respondent</th>
+            <th style="${th};width:17%">Case type / Section</th>
+            <th style="${th};width:16%">Court</th>
+            <th style="${th};width:11%">Hearing / Status</th>
+            <th style="${th};width:15%">Notes / purpose</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${list.map((c, i) => `
+            <tr style="page-break-inside:avoid">
+              <td style="${td}">${i + 1}</td>
+              <td style="${td}"><b>${esc(c.caseNumber)}</b><br/><small>${esc(catOf(c))}</small></td>
+              <td style="${td}">${esc(c.appellant)}<br/><i>vs</i><br/>${esc(c.respondent)}${c.clientName ? `<br/><small>Client: ${esc(c.clientName)}</small>` : ""}</td>
+              <td style="${td}">${esc(c.caseType)}<br/><small>${esc(c.section)}</small></td>
+              <td style="${td}">${esc(c.courtName)}</td>
+              <td style="${td}">${c.status === "Disposed"
+                ? `Disposed<br/><small>${esc(fmtDate(c.disposalDate))}${c.disposalNature ? `<br/>${esc(c.disposalNature)}` : ""}</small>`
+                : esc(c.nextHearing ? fmtDate(c.nextHearing) : "—")}</td>
+              <td style="${td}">${esc(c.notes || "")}</td>
+            </tr>`).join("")}
+        </tbody>
+      </table>
+      <div style="font-size:10px;color:#666;text-align:right;margin-top:10px">Generated on ${esc(fmtDate(todayISO()))} · Lawyer Case Diary</div>
+    </div>`;
+  printHtmlDocument(html, `Case-list_${hDate || todayISO()}`, "landscape", (m) => toast(m, 6000));
 };
 
 /* ---------- dark mode ---------- */
@@ -2095,6 +2339,7 @@ document.addEventListener("keydown", (e) => {
   if (!$("reportModal").classList.contains("hidden")) closeReport();
   if (!$("dateModal").classList.contains("hidden")) closeDateModal();
   if (!$("disposeModal").classList.contains("hidden")) closeDisposeModal();
+  if (!$("viewModal").classList.contains("hidden")) closeViewModal();
   if (!$("disposalModal").classList.contains("hidden")) closeDisposalModal();
   if (!$("previewModal").classList.contains("hidden")) $("closePreview").click();
 });
