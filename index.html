@@ -200,6 +200,13 @@
                 <button id="hfTomorrow" class="btn sm" type="button">Tomorrow</button>
               </div>
             </div>
+            <div class="f-item f-export">
+              <span class="f-label">Print this list</span>
+              <div class="f-date">
+                <button id="listPdf" class="btn sm primary" type="button" title="Print the list shown below or save it as PDF">🖨 PDF / Print</button>
+                <button id="listExcel" class="btn sm" type="button" title="Download the list shown below for Excel">⬇ Excel</button>
+              </div>
+            </div>
             <button id="clearFilters" class="btn sm hidden" type="button">✕ Clear filters</button>
           </section>
           <p id="filterSummary" class="muted small filter-summary" aria-live="polite"></p>
@@ -462,6 +469,18 @@
         <button id="cancelDispose" class="btn ghost" type="button">Cancel</button>
         <button id="saveDispose" class="btn primary" type="button">✔ Mark as disposed</button>
       </div>
+    </div>
+  </div>
+
+  <!-- ============ CASE DETAILS (opens when a case is clicked) ============ -->
+  <div id="viewModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="viewTitle">
+    <div class="modal-box" style="max-width:860px">
+      <div class="modal-head">
+        <h2 id="viewTitle">Case details</h2>
+        <button id="closeViewModal" class="icon-btn" type="button" aria-label="Close">✕</button>
+      </div>
+      <div id="viewBody"></div>
+      <div id="viewActions" class="modal-actions view-actions"></div>
     </div>
   </div>
 
