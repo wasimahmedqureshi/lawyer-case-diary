@@ -594,3 +594,99 @@ a.btn { text-decoration: none; display: inline-block; }
   .hero-num b { font-size: 1.3rem; }
   .hero h2 { font-size: 1.2rem; }
 }
+
+/* =====================================================================
+   RESPONSIVE POLISH — phone / tablet / desktop
+   ===================================================================== */
+html { -webkit-text-size-adjust: 100%; }
+button, .btn, .vtab, .pill, .doc-chip, .up-item, .cal-cell { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.modal { overscroll-behavior: contain; }
+.topbar { padding-left: max(22px, env(safe-area-inset-left)); padding-right: max(22px, env(safe-area-inset-right)); }
+
+/* filter toggle exists only on phones */
+.filter-toggle { display: none; position: relative; }
+.ft-dot { display: none; width: 9px; height: 9px; border-radius: 50%; background: var(--gold); margin-left: 8px; vertical-align: middle; }
+.filter-toggle.on .ft-dot { display: inline-block; }
+
+/* big touch targets on touch screens */
+@media (pointer: coarse) {
+  .btn { min-height: 44px; }
+  .btn.sm { min-height: 40px; padding: 8px 13px; }
+  .vtab { min-height: 42px; }
+  .doc-chip { min-height: 36px; display: inline-flex; align-items: center; }
+  input, select, textarea { font-size: 16px; }            /* stops iOS zooming in on focus */
+}
+
+/* ---------- tablet ---------- */
+@media (min-width: 641px) and (max-width: 900px) {
+  .container { padding-left: 20px; padding-right: 20px; }
+  .side-col { grid-auto-flow: column; grid-auto-columns: 1fr; align-items: start; }
+  .stats { grid-template-columns: repeat(4, 1fr); }
+  .stat { padding: 12px; gap: 10px; }
+}
+
+/* ---------- phone ---------- */
+@media (max-width: 640px) {
+  .container { padding: 14px 12px 96px; }
+  .head-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .head-actions .btn { padding: 9px 6px; font-size: .8rem; line-height: 1.2; }
+
+  .hero-nums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .hero-num { padding: 8px 10px; }
+  .hero-num b { font-size: 1.4rem; }
+  .hero-actions { width: 100%; }
+  .hero-actions .btn { flex: 1; }
+
+  .view-tabs { width: 100%; gap: 4px; }
+  .vtab { flex: 1; padding: 9px 6px; text-align: center; font-size: .88rem; }
+
+  /* upcoming / date-passed become a swipeable strip above the list */
+  .side-col { display: flex; overflow-x: auto; gap: 10px; scroll-snap-type: x mandatory; margin: 0 -12px; padding: 2px 12px 6px; -webkit-overflow-scrolling: touch; }
+  .side-col .panel { flex: 0 0 86%; scroll-snap-align: center; max-height: 230px; overflow-y: auto; margin: 0; padding: 14px; }
+  .side-col .panel:only-child { flex-basis: 100%; }
+
+  /* search row, then category | status, then one filters button */
+  .filter-toggle { display: block; flex: 1 1 100%; text-align: left; }
+  .filters { display: none; margin-top: 0; }
+  .filters.open { display: flex; }
+  .f-item, .f-item + .f-item, .f-item.f-export { flex: 1 1 100%; }
+  .f-date { flex-wrap: wrap; }
+  .f-date input[type="date"] { flex: 1 1 150px; }
+  .filter-summary { margin: 4px 2px 10px; }
+
+  /* case card: tidy action grid instead of ragged wrapping */
+  .case-card { padding: 13px 14px; }
+  .meta { flex-direction: column; gap: 3px; }
+  .case-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .case-actions .btn { width: 100%; justify-content: center; text-align: center; }
+  .case-actions .btn:first-child, .case-actions .doc-chip { grid-column: 1 / -1; }
+  .case-actions .doc-chip { justify-content: flex-start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; line-height: 28px; }
+  .contact-row, .chip-row { gap: 8px; }
+
+  /* dialogs slide up from the bottom like a phone sheet */
+  .modal { padding: 0; }
+  .modal-box { margin-top: auto; border-radius: 18px 18px 0 0; max-width: none; }
+  .modal-actions { flex-wrap: wrap; }
+  .modal-actions .btn { flex: 1 1 auto; }
+}
+
+/* very small phones (320–380px) */
+@media (max-width: 400px) {
+  .topbar { padding: 8px 10px; }
+  .topbar-right { gap: 6px; }
+  #liveDot { display: none; }
+  .brand span { display: none; }
+  .pill { padding: 4px 9px; font-size: .74rem; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+  .page-head h1 { font-size: 1.2rem; }
+  .stat .num { font-size: 1.3rem; }
+}
+
+/* ---------- large desktop: use the width ---------- */
+@media (min-width: 1500px) {
+  .container { max-width: 1400px; }
+  .layout { grid-template-columns: 1fr 360px; }
+  .case-list { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+}
+.brand span { white-space: nowrap; }
+@media (max-width: 640px) { .side-col { align-items: flex-start; } }
+@media (min-width: 641px) and (max-width: 900px) { .adv-name { display: none; } }
