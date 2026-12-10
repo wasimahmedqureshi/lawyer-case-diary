@@ -679,6 +679,7 @@ function render() {
     ? `Showing ${filtered.length} of ${cases.length} case${cases.length === 1 ? "" : "s"}${bits.length ? " · " + bits.join(" · ") : ""}`
     : "";
   $("clearFilters").classList.toggle("hidden", !anyFilter);
+  $("filterToggle").classList.toggle("on", courtSel !== "all" || !!hDate);   // dot on the mobile "filters" button when court/date is applied
   $("emptyMsg").querySelector("h3").textContent = anyFilter ? "No cases match these filters" : "No cases found";
   $("emptyMsg").querySelector("p").textContent = anyFilter ? "Try another court or date, or press “Clear filters”." : "Click “New case” to add your first case.";
   $("emptyMsg").classList.toggle("hidden", filtered.length > 0);
@@ -729,6 +730,10 @@ function render() {
   refreshViews();
 }
 
+$("filterToggle").addEventListener("click", () => {           // mobile only: show / hide the court-date-print box
+  const box = $("filtersBox"), open = box.classList.toggle("open");
+  $("filterToggle").setAttribute("aria-expanded", String(open));
+});
 $("searchInput").addEventListener("input", render);
 $("statusFilter").addEventListener("change", render);
 $("categoryFilter").addEventListener("change", render);
