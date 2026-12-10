@@ -185,9 +185,10 @@
               <option value="Pending">Pending</option>
               <option value="Disposed">Disposed</option>
             </select>
+            <button id="filterToggle" class="btn filter-toggle" type="button" aria-expanded="false" aria-controls="filtersBox">⚙ Court / date filters &amp; print <i class="ft-dot" aria-hidden="true"></i></button>
           </section>
 
-          <section class="filters" aria-label="Court and hearing date filters">
+          <section class="filters" id="filtersBox" aria-label="Court and hearing date filters">
             <div class="f-item">
               <label class="f-label" for="courtFilter">🏛 Court name</label>
               <select id="courtFilter"><option value="all">All courts</option></select>
