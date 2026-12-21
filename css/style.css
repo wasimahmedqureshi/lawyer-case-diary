@@ -690,3 +690,8 @@ button, .btn, .vtab, .pill, .doc-chip, .up-item, .cal-cell { touch-action: manip
 .brand span { white-space: nowrap; }
 @media (max-width: 640px) { .side-col { align-items: flex-start; } }
 @media (min-width: 641px) and (max-width: 900px) { .adv-name { display: none; } }
+
+/* toast with an action button (Undo) */
+.toast-act { margin-left: 12px; background: #ffd77a; color: #2b2000; border: none; border-radius: 8px; padding: 6px 12px; font: inherit; font-weight: 700; cursor: pointer; }
+.toast-act:hover { background: #ffe39b; }
+@media (max-width: 640px) { .toast { display: flex; align-items: center; justify-content: space-between; width: calc(100% - 24px); bottom: calc(88px + env(safe-area-inset-bottom)); } .toast-act { flex: 0 0 auto; } }
