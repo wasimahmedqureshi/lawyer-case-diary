@@ -72,9 +72,15 @@ const DISPOSAL_NATURES = [
 ];
 const catOf = (c) => (c && c.category) || "Revenue";     // older cases (before categories existed) count as Revenue
 
-function toast(msg, ms = 3400) {
+function toast(msg, ms = 3400, action) {          // action = { label, fn } adds a button such as "Undo"
   const t = $("toast");
   t.textContent = msg;
+  if (action) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "toast-act"; b.textContent = action.label;
+    b.onclick = () => { clearTimeout(toast._t); t.classList.add("hidden"); action.fn(); };
+    t.appendChild(b);
+  }
   t.classList.remove("hidden");
   clearTimeout(toast._t);
   toast._t = setTimeout(() => t.classList.add("hidden"), ms);
@@ -1477,7 +1483,19 @@ $("saveDispose").onclick = async () => {
       }
     }
     closeDisposeModal();
-    toast(`✔ Case ${c.caseNumber} marked as disposed (${fmtDate(date)})${warning}`, warning ? 8000 : 3400);
+    const prevHistory = c.hearingHistory || [];
+    toast(`✔ Case ${c.caseNumber} marked as disposed (${fmtDate(date)})${warning}`, warning ? 10000 : 10000, {
+      label: "↩ Undo (galti se hua?)",
+      fn: async () => {
+        try {
+          await withTimeout(updateDoc(doc(db, "cases", c.id), {
+            status: "Pending", disposalDate: "", disposalNature: "", disposalNote: "",
+            hearingHistory: prevHistory, updatedAt: serverTimestamp()
+          }), 20000, "Saving timed out. Check your internet connection.");
+          toast(`↩ Undone — case ${c.caseNumber} is Pending again.`);
+        } catch (err) { toast("Could not undo: " + (err.message || err), 5000); }
+      }
+    });
   } catch (err) {
     $("disposeError").textContent = "Could not save: " + (err.message || err);
   } finally {
@@ -1490,10 +1508,16 @@ async function reopenCase(c) {
   if (!c) return;
   if (!confirm(`Reopen case ${c.caseNumber} (${c.appellant} vs ${c.respondent})?\nIt will move back to Pending and the disposal details will be cleared.`)) return;
   try {
+    // drop the "Disposed" entry that disposing added, so it does not show as a past hearing of a live case
+    const history = (c.hearingHistory || []).filter((h) => !(h.note === "Disposed" && h.date === c.nextHearing));
     await withTimeout(updateDoc(doc(db, "cases", c.id), {
-      status: "Pending", disposalDate: "", disposalNature: "", disposalNote: "", updatedAt: serverTimestamp()
+      status: "Pending", disposalDate: "", disposalNature: "", disposalNote: "",
+      hearingHistory: history, updatedAt: serverTimestamp()
     }), 20000, "Saving timed out. Check your internet connection.");
-    toast("✔ Case reopened. Set the next hearing date.");
+    if (!$("viewModal").classList.contains("hidden")) closeViewModal();
+    if (!$("disposalModal").classList.contains("hidden")) closeDisposalModal();
+    toast("✔ Case reopened (Pending again). Now set the next hearing date.", 5000);
+    if (!c.nextHearing || c.nextHearing < todayISO()) openDateModal({ ...c, status: "Pending", hearingHistory: history });
   } catch (err) {
     toast("Could not reopen: " + (err.message || err), 5000);
   }
@@ -2079,7 +2103,7 @@ function renderDisposalList() {
     <div class="dl-group">
       <h3 class="dl-title">${esc(g.type)} <span class="badge">${g.items.length}</span></h3>
       <div class="dl-scroll"><table class="dl-table">
-        <thead><tr><th>#</th><th>Case No.</th><th>Appellant vs Respondent</th><th>Court / Section</th><th>Disposed on</th><th>Result</th></tr></thead>
+        <thead><tr><th>#</th><th>Case No.</th><th>Appellant vs Respondent</th><th>Court / Section</th><th>Disposed on</th><th>Result</th><th>Action</th></tr></thead>
         <tbody>${g.items.map((c, i) => `
           <tr>
             <td>${i + 1}</td>
@@ -2088,6 +2112,7 @@ function renderDisposalList() {
             <td>${esc(c.courtName)}<br/><small>${esc(c.section)}</small></td>
             <td>${esc(fmtDate(c.disposalDate))}</td>
             <td>${esc(c.disposalNature || "—")}${c.disposalNote ? `<br/><small>${esc(c.disposalNote)}</small>` : ""}${(c.documents || []).some((d) => d.kind === "order") ? ` <span title="Order attached">📜</span>` : ""}</td>
+            <td><button class="btn sm" type="button" data-reopen="${esc(c.id)}" title="Wrongly disposed? Move it back to Pending">↩ Reopen</button></td>
           </tr>`).join("")}
         </tbody>
       </table></div>
@@ -2102,6 +2127,10 @@ $("disposalBtn").onclick = () => {
 };
 const closeDisposalModal = () => $("disposalModal").classList.add("hidden");
 $("closeDisposalModal").onclick = closeDisposalModal;
+$("dlBody").addEventListener("click", (e) => {                 // Reopen from the disposal list
+  const b = e.target.closest("[data-reopen]");
+  if (b) reopenCase(cases.find((c) => c.id === b.dataset.reopen));
+});
 $("dlClose").onclick = closeDisposalModal;
 ["dlFrom", "dlTo", "dlCategory"].forEach((id) => $(id).addEventListener("change", renderDisposalList));
 
